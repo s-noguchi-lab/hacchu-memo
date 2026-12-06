@@ -199,6 +199,8 @@ footer.act{position:fixed;left:0;right:0;bottom:0;z-index:5;padding:8px 12px cal
 footer.act div{max-width:616px;margin:0 auto}
 footer.act p{margin:0 0 4px;font-size:13px;color:var(--sub);text-align:center}
 .overlay{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center}
+/* 確認の画面は、バーコード画面より手前に出す（裏に隠れて見えなくならないように） */
+#ask{z-index:45}
 .sheet{width:100%;max-width:640px;max-height:90%;display:flex;flex-direction:column;background:var(--sheet);color:var(--ink);border-radius:16px 16px 0 0;padding:14px 14px calc(14px + env(safe-area-inset-bottom))}
 .sheet h3{margin:0 0 8px;font-size:17px}
 .scroll{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;margin:8px 0;min-height:60px}
@@ -2563,8 +2565,9 @@ $('#scList').addEventListener('click', async e => {
   if (c) { const j = SC.items[+c.dataset.sccopy]; toast(await scCopyText(j) ? `${j} をコピーしました` : 'コピーできませんでした'); return; }
   const d = e.target.closest('[data-scdel]'); if (!d) return; SC.items.splice(+d.dataset.scdel, 1); scSyncSearch(); scRender();
 });
-$('#scClear').addEventListener('click', async () => {
-  if (!SC.items.length || !await ask('読み取ったJANをすべて削除しますか？', `<p>${SC.items.length}件を一覧から消します（検索欄とメモには残ります）。</p>`, '削除する')) return;
+$('#scClear').addEventListener('click', () => {
+  /* 1件ずつの削除と同じく、確認なしでその場で一覧から消す */
+  if (!SC.items.length) return;
   /* 検索欄はそのまま残す：消した分は「もともと検索欄に入っていたもの」として扱う */
   SC.base = SC.base.concat(SC.items); SC.kept = (SC.kept || 0) + SC.items.length;
   SC.items = []; scRender();

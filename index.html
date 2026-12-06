@@ -2433,8 +2433,24 @@ const scWav = (sec, loud) => {
 const SC_BEEP_URL = scWav(0.09, true), SC_SILENT_URL = scWav(0.05, false);
 /* 画面に触れた瞬間に「無音」を一度だけ再生して、以後「ピッ」を鳴らせるようにする
    （接続したときや起動したときに音が鳴らないよう、ここでは音の出ないものを使う） */
+/* 遅れの少ない鳴らし方：iOS 17以降は、音を前もって用意しておき（AudioBuffer）、すぐ鳴らす。
+   「再生」用の設定（audioSession）にするので、マナーモードでも鳴る。それより古い端末は audio で鳴らす */
+function scPrepFast() {
+  try {
+    if (!navigator.audioSession) return;
+    navigator.audioSession.type = 'playback';
+    if (!SC.ac) {
+      SC.ac = new (window.AudioContext || window.webkitAudioContext)();
+      const rate = SC.ac.sampleRate, len = Math.floor(rate * 0.09), b = SC.ac.createBuffer(1, len, rate), d = b.getChannelData(0);
+      for (let i = 0; i < len; i++) { const env = Math.min(1, i / 60, (len - i) / 200); d[i] = (Math.sin(2 * Math.PI * 2400 * i / rate) > 0 ? 1 : -1) * 0.28 * env; }
+      SC.buf = b;
+    }
+    if (SC.ac.state !== 'running') SC.ac.resume().catch(() => {});
+  } catch (e) { SC.ac = null; }
+}
 function scUnlock() {
   try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* 無い端末もある */ }
+  scPrepFast();
   if (!SC.au && SC_BEEP_URL && SC_SILENT_URL) {
     SC.au = new Audio(SC_SILENT_URL); SC.au.preload = 'auto';
     const p = SC.au.play();
@@ -2444,9 +2460,14 @@ function scUnlock() {
   scPaintSnd();
 }
 function scPaintSnd() { $('#scSnd').hidden = !(SC.snd && !SC.auOK); }
+/* 画面に触れるたびに準備（別のアプリから戻って音が止まったときも、触れれば戻る） */
 document.addEventListener('touchend', () => { if (SC.snd) scUnlock(); }, { passive: true });
 document.addEventListener('click', () => { if (SC.snd) scUnlock(); });
 function scBeep() {
+  /* 速い方法が使えるときはそちらで鳴らす */
+  if (SC.ac && SC.buf && SC.ac.state === 'running') {
+    try { const s = SC.ac.createBufferSource(); s.buffer = SC.buf; s.connect(SC.ac.destination); s.start(0); return; } catch (e) { /* 次の方法へ */ }
+  }
   if (!SC.auOK || !SC.au) return;
   try { SC.au.currentTime = 0; const p = SC.au.play(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* 音が出なくても続ける */ }
 }
@@ -2505,9 +2526,10 @@ function scGot(code) {
   const at = SC.items.findIndex(j => janKey(j) === janKey(code));
   if (at >= 0) { scRender(null, at); toast(`${code} は読み取り済みです（${at + 1}番）`); scPause(); return; }
   if (SC.base.some(j => janKey(j.replace(/[^0-9]/g, '')) === janKey(code))) { toast(`${code} はもう検索欄に入っています`); scPause(); return; }
-  SC.items.push(code); scSyncSearch(); scRender(SC.items.length - 1);
+  /* 音と枠の光を先に出してから、一覧や検索欄を書き換える（音が遅れないように） */
   if (SC.snd) scBeep();
   const f = $('#scFrame'); f.classList.add('hit'); setTimeout(() => f.classList.remove('hit'), 450);
+  SC.items.push(code); scSyncSearch(); scRender(SC.items.length - 1);
   const p = productOf(code); toast(p ? `${code}　${p.name}` : `${code}（商品データに無い番号です）`);
   scPause();
 }

@@ -770,7 +770,7 @@ function openConnect(msg) {
 $('#conSave').addEventListener('click', async () => {
   const url = $('#conUrl').value.trim(), token = $('#conToken').value.trim();
   if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(url)) { $('#conMsg').innerHTML = '<div class="banner warn">URLは https://script.google.com/ で始まり /exec で終わるものを入れてください。</div>'; return; }
-  if (token.length < 8) { $('#conMsg').innerHTML = '<div class="banner warn">合言葉は8文字以上です。</div>'; return; }
+  if (token.length < 6) { $('#conMsg').innerHTML = '<div class="banner warn">合言葉は6文字以上です。</div>'; return; }
   const changed = url !== API.url;
   API.url = url; API.token = token; lsSet('apiUrl', url); lsSet('apiToken', token);
   if (changed) { try { localStorage.removeItem('productsCache3'); } catch (e) { /* 無視 */ } }

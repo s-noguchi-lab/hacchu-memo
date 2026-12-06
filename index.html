@@ -535,7 +535,7 @@ footer.act p{margin:0 0 4px;font-size:13px;color:var(--sub);text-align:center}
   </div>
   <div id="scHead"><b id="scTitle"></b><span id="scCount"></span></div>
   <div id="scList"></div>
-  <footer id="scAct"><button class="btn" id="scClear"><i class="ti ti-trash" aria-hidden="true"></i>削除</button><button class="btn" id="scCopy"><i class="ti ti-copy" aria-hidden="true"></i>コピー</button><button class="btn primary grow" id="scAdd"><i class="ti ti-check" aria-hidden="true"></i><span id="scAddLabel">完了</span></button></footer>
+  <footer id="scAct"><button class="btn" id="scClear"><i class="ti ti-trash" aria-hidden="true"></i>全て削除</button><button class="btn" id="scCopy"><i class="ti ti-copy" aria-hidden="true"></i>コピー</button><button class="btn primary grow" id="scAdd"><i class="ti ti-check" aria-hidden="true"></i><span id="scAddLabel">完了</span></button></footer>
 </section>
 
 <section id="vPick" hidden>
@@ -2564,8 +2564,10 @@ $('#scList').addEventListener('click', async e => {
   const d = e.target.closest('[data-scdel]'); if (!d) return; SC.items.splice(+d.dataset.scdel, 1); scSyncSearch(); scRender();
 });
 $('#scClear').addEventListener('click', async () => {
-  if (!SC.items.length || !await ask('読み取ったJANをすべて削除しますか？', `<p>${SC.items.length}件を一覧と検索欄から消します（メモからは消えません）。</p>`, '削除する')) return;
-  SC.items = []; scSyncSearch(); scRender();
+  if (!SC.items.length || !await ask('読み取ったJANをすべて削除しますか？', `<p>${SC.items.length}件を一覧から消します（検索欄とメモには残ります）。</p>`, '削除する')) return;
+  /* 検索欄はそのまま残す：消した分は「もともと検索欄に入っていたもの」として扱う */
+  SC.base = SC.base.concat(SC.items); SC.kept = (SC.kept || 0) + SC.items.length;
+  SC.items = []; scRender();
 });
 
 /* 読み取ったら：設定の秒数だけ次の読み取りを休む */
@@ -2785,11 +2787,12 @@ function openScan(mode) {
 function closeScan() {
   scStop();
   $('#vScan').hidden = true; document.body.style.overflow = '';
-  if (SC.items.length) {
+  const added = SC.items.length + (SC.kept || 0);
+  if (added) {
     const el = scTarget(); el.dispatchEvent(new Event('input', { bubbles: true }));
-    toast(`検索欄に${SC.items.length}件を足しました`);
+    toast(`検索欄に${added}件を足しました`);
   }
-  SC.items = []; SC.base = [];
+  SC.items = []; SC.base = []; SC.kept = 0;
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-scan]'); if (b) { e.preventDefault(); openScan(b.dataset.scan); } });
 $('#scBack').addEventListener('click', () => closeScan());

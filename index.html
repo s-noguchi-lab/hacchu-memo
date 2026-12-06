@@ -112,6 +112,14 @@ main{padding:12px 12px 190px;max-width:640px;margin:0 auto}
 .sc-empty{text-align:center;color:var(--sub);padding:30px 16px;font-size:14px;line-height:1.8}
 #scAct{flex:none;display:flex;gap:10px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line)}
 #scAct .btn{min-height:48px;padding:0 12px}
+/* 設定の畳んだ項目（押すと開く） */
+.fold{width:100%;display:flex;align-items:center;gap:10px;border:0;background:none;padding:0;text-align:left;color:var(--ink);font-family:inherit}
+.fold h2{flex:1;margin:0}
+.fold .ft{flex:1;font-size:13px;color:var(--sub)}
+.fold.sub{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.fold .now{color:var(--sub);font-size:14px;white-space:nowrap}
+.fold .chev{color:var(--sub);font-size:20px;transition:transform .15s}
+.fold[aria-expanded="true"] .chev{transform:rotate(90deg)}
 .scseps{display:flex;flex-direction:column;gap:6px}
 .scseps button{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:var(--r);background:var(--surf);color:var(--ink);padding:9px 12px;text-align:left;font-family:inherit}
 .scseps button.on{border:2px solid var(--accent);background:var(--accent-soft);padding:8px 11px}
@@ -249,7 +257,7 @@ footer.act p{margin:0 0 4px;font-size:13px;color:var(--sub);text-align:center}
 #memoNote{width:100%;height:100%;background:transparent;color:var(--ink);resize:none;outline:none;-webkit-appearance:none;border-radius:0}
 .ntb{flex:none;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;padding:4px 6px;border-bottom:1px solid var(--line);background:var(--card)}
 /* 入力中（キーボードが出ている間）は一番上の段を隠し、メモ欄を設定の行数分（--nlines）にしてキーボードより上に収める。超えると中身が上へずれる */
-#vNote{--nlines:9}
+#vNote{--nlines:8}
 #vNote.typing header.bar,#vNote.typing .nrow{display:none!important}
 #vNote.typing .nwrap{flex:none;height:calc(var(--nfs) * 1.8 * var(--nlines) + 38px)}
 .ntb button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-height:46px;padding:2px 0;border:0;border-radius:var(--r);background:none;color:var(--ink);font-size:11px;font-weight:600;white-space:nowrap}
@@ -411,14 +419,18 @@ footer.act p{margin:0 0 4px;font-size:13px;color:var(--sub);text-align:center}
   <header class="bar"><button id="setBack">‹ 一覧</button><h1>設定</h1></header>
   <main>
     <div class="card">
-      <h2>デザイン</h2>
-      <div class="thm" id="themeList"></div>
-      <p class="hint">選ぶとすぐ切り替わります。デザインはこのスマホに保存されます。</p>
+      <button class="fold" id="thmFold" aria-expanded="false"><h2>デザイン</h2><span class="now" id="thmNow"></span><i class="ti ti-chevron-right chev" aria-hidden="true"></i></button>
+      <div id="thmBody" hidden>
+        <div class="thm" id="themeList" style="margin-top:10px"></div>
+        <p class="hint">選ぶとすぐ切り替わります。デザインはこのスマホに保存されます。</p>
+      </div>
     </div>
     <div class="card">
-      <h2>商談メモ：入力中に見える行数</h2>
-      <div class="seg" id="noteLines"><button data-l="6">6</button><button data-l="7">7</button><button data-l="8">8</button><button data-l="9">9</button><button data-l="10">10</button></div>
-      <p class="hint">この行数を超えると、中身が上へずれます。ボタンがキーボードに隠れるときは、少なくしてください。</p>
+      <button class="fold" id="nlFold" aria-expanded="false"><h2>商談メモ：入力中に見える行数</h2><span class="now" id="nlNow"></span><i class="ti ti-chevron-right chev" aria-hidden="true"></i></button>
+      <div id="nlBody" hidden>
+        <div class="seg" id="noteLines" style="margin-top:10px"><button data-l="6">6</button><button data-l="7">7</button><button data-l="8">8</button><button data-l="9">9</button><button data-l="10">10</button></div>
+        <p class="hint">この行数を超えると、中身が上へずれます。ボタンがキーボードに隠れるときは、少なくしてください。</p>
+      </div>
     </div>
     <div class="card">
       <h2>バーコード読み取り（JANリーダー）</h2>
@@ -426,9 +438,12 @@ footer.act p{margin:0 0 4px;font-size:13px;color:var(--sub);text-align:center}
       <div class="seg" id="scGapSeg"></div>
       <p class="hint" style="margin:12px 0 6px">読み取ったときの音（音量はiPhoneの音量ボタンで調整。マナーモードでも鳴ります）</p>
       <div class="seg" id="scSndSeg"><button data-s="1">オン</button><button data-s="0">オフ</button></div>
-      <p class="hint" style="margin:12px 0 6px">区切り（読み取り画面の「コピー」で、JANの間に入れるもの）</p>
-      <div class="scseps" id="scSepList"></div>
-      <p class="hint">どの区切りでも、発注メモの検索欄に貼り付けるとまとめて追加できます。検索欄は1行なので、「改行」「タブ」を選んだときも、検索欄には「,」でつないで足します。これらの設定は、このスマホに保存されます。</p>
+      <button class="fold sub" id="sepFold" aria-expanded="false"><span class="ft">区切り（「コピー」でJANの間に入れるもの）</span><span class="now" id="sepNow"></span><i class="ti ti-chevron-right chev" aria-hidden="true"></i></button>
+      <div id="sepBody" hidden>
+        <div class="scseps" id="scSepList" style="margin-top:8px"></div>
+        <p class="hint">どの区切りでも、発注メモの検索欄に貼り付けるとまとめて追加できます。検索欄は1行なので、「改行」「タブ」を選んだときも、検索欄には「,」でつないで足します。</p>
+      </div>
+      <p class="hint">間隔・音・区切りは、このスマホに保存されます。</p>
     </div>
     <div class="card">
       <h2>お気に入り店舗のグループ</h2>
@@ -613,6 +628,7 @@ function applyTheme(id) {
   if (id === 'std') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', id);
   try { localStorage.setItem('theme', id); } catch (e) { /* 保存できなくても表示は切り替える */ }
   const box = document.getElementById('themeList');
+  const now = document.getElementById('thmNow'); if (now) now.textContent = (THEMES.find(t => t[0] === id) || THEMES[0])[1];
   if (box) box.innerHTML = THEMES.map(([k, name, a, b, c]) => `<button data-theme-id="${k}" class="${k === id ? 'on' : ''}"><i aria-hidden="true"><b style="background:${a}"></b><b style="background:${b}"></b><b style="background:${c}"></b></i>${name}</button>`).join('');
 }
 applyTheme((() => { try { return localStorage.getItem('theme'); } catch (e) { return null; } })() || 'std');
@@ -1821,19 +1837,20 @@ $('#pkAdd').addEventListener('click', () => {
 });
 
 /* ---------- 商談メモ ---------- */
-const NT = { hist: [], lastSnap: 0, hits: [], cur: 0, size: 'm', lines: 9, snippets: [], snipEdit: false, selA: 0, selB: 0 };
+const NT = { hist: [], lastSnap: 0, hits: [], cur: 0, size: 'm', lines: 8, snippets: [], snipEdit: false, selA: 0, selB: 0 };
 const NOTE_SIZES = { s: '15px', m: '17px', l: '20px' };
 const noteTa = () => $('#memoNote');
 function loadNotePrefs(p) {
   p = p || {};
   NT.size = NOTE_SIZES[p.size] ? p.size : (NOTE_SIZES[lsGet('noteSize')] ? lsGet('noteSize') : 'm');
   NT.snippets = Array.isArray(p.snippets) ? p.snippets.slice() : [];
-  NT.lines = [6, 7, 8, 9, 10].includes(Number(p.lines)) ? Number(p.lines) : 9;
+  NT.lines = [6, 7, 8, 9, 10].includes(Number(p.lines)) ? Number(p.lines) : 8;
   applyNoteSize(); applyNoteLines();
 }
 function applyNoteLines() {
   $('#vNote').style.setProperty('--nlines', NT.lines);
   $$('#noteLines button').forEach(b => b.classList.toggle('on', Number(b.dataset.l) === NT.lines));
+  $('#nlNow').textContent = NT.lines + '行';
 }
 $('#noteLines').addEventListener('click', e => {
   const b = e.target.closest('[data-l]'); if (!b) return;
@@ -2313,7 +2330,10 @@ $('#stList').addEventListener('click', async e => {
     await ask('削除できませんでした', `<p>${esc(errText(err))}</p>`, '閉じる', true);
   }
 });
-$('#toSettings').addEventListener('click', () => { renderSettings(); renderFavGroups(); show('vSettings'); });
+/* 設定の畳んだ項目：見出しを押すと開く・閉じる。設定を開くたびに畳んだ状態に戻す */
+const SET_FOLDS = [['#thmFold', '#thmBody'], ['#nlFold', '#nlBody'], ['#sepFold', '#sepBody']];
+SET_FOLDS.forEach(([b, body]) => $(b).addEventListener('click', () => { const open = $(body).hidden; $(body).hidden = !open; $(b).setAttribute('aria-expanded', open); }));
+$('#toSettings').addEventListener('click', () => { SET_FOLDS.forEach(([b, body]) => { $(body).hidden = true; $(b).setAttribute('aria-expanded', 'false'); }); renderSettings(); renderFavGroups(); show('vSettings'); });
 /* ---------- お気に入り店舗のグループ ---------- */
 function renderFavGroups() {
   const gs = S.favGroups || [];
@@ -2388,7 +2408,7 @@ const SC = {
   torchOK: false, torchOn: false, ac: null,
   gap: [1, 2, 3, 4, 5, 7, 10].includes(Number(lsGet('scGap'))) ? Number(lsGet('scGap')) : 1,
   snd: lsGet('scSnd') !== '0',
-  sep: lsGet('scSep') || 'comma'
+  sep: lsGet('scSep') || 'line'
 };
 /* 区切り（JANリーダーと同じ6種類。発注メモの検索欄でまとめて追加できるもの） */
 const SC_SEPS = [
@@ -2399,7 +2419,7 @@ const SC_SEPS = [
   { id: 'line', name: '改行', sep: '\n', show: '4961308292596 ⏎ 2000165828912' },
   { id: 'tab', name: 'タブ', sep: '\t', show: '4961308292596 ⇥ 2000165828912' }
 ];
-if (!SC_SEPS.some(s => s.id === SC.sep)) SC.sep = 'comma';
+if (!SC_SEPS.some(s => s.id === SC.sep)) SC.sep = 'line';
 const scSep = () => SC_SEPS.find(s => s.id === SC.sep).sep;
 /* 検索欄は1行なので、改行・タブのときは「,」でつなぐ */
 const scSearchSep = () => (/[\n\t]/.test(scSep()) ? ',' : scSep());
@@ -2407,6 +2427,7 @@ const SC_GAPS = [1, 2, 3, 4, 5, 7, 10];
 function paintScSettings() {
   $('#scGapSeg').innerHTML = SC_GAPS.map(s => `<button data-g="${s}" class="${s === SC.gap ? 'on' : ''}">${s}秒</button>`).join('');
   $$('#scSndSeg button').forEach(b => b.classList.toggle('on', (b.dataset.s === '1') === SC.snd));
+  $('#sepNow').textContent = SC_SEPS.find(s => s.id === SC.sep).name;
   $('#scSepList').innerHTML = SC_SEPS.map(s => `<button data-sep="${s.id}" class="${s.id === SC.sep ? 'on' : ''}"><span class="rd"></span><b>${s.name}</b><code>${s.show}</code></button>`).join('');
 }
 $('#scGapSeg').addEventListener('click', e => { const b = e.target.closest('[data-g]'); if (!b) return; SC.gap = +b.dataset.g; lsSet('scGap', String(SC.gap)); paintScSettings(); });

@@ -3,10 +3,12 @@
 <head>
 <base target="_top">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="発注メモ">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="apple-touch-icon.png">
 <title>ドンキ発注メモ</title>
 <link href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Zen+Old+Mincho:wght@500&display=swap" rel="stylesheet">
@@ -34,6 +36,8 @@ header.bar h1,.card h2,.sec,.sheet h3{font-family:var(--font-head)}
 .thm i{display:flex;width:44px;height:18px;border-radius:4px;overflow:hidden;border:1px solid rgba(0,0,0,.12)}
 .thm i b{flex:1}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+/* ダブルタップで拡大しない */
+html,body{touch-action:manipulation}
 html,body{margin:0;background:var(--bg) var(--pattern);color:var(--ink);font:16px/1.5 var(--font)}
 button,input,select{font:inherit;color:inherit}
 input,select{font-size:16px}
@@ -420,7 +424,7 @@ footer.act p{margin:0 0 4px;font-size:13px;color:var(--sub);text-align:center}
       <h2>バーコード読み取り（JANリーダー）</h2>
       <p class="hint" style="margin:0 0 6px">読み取りの間隔（1つ読み取ってから、次を読み取るまで）</p>
       <div class="seg" id="scGapSeg"></div>
-      <p class="hint" style="margin:12px 0 6px">読み取ったときの音（マナーモード中は鳴りません）</p>
+      <p class="hint" style="margin:12px 0 6px">読み取ったときの音（音量はiPhoneの音量ボタンで調整。マナーモードでも鳴ります）</p>
       <div class="seg" id="scSndSeg"><button data-s="1">オン</button><button data-s="0">オフ</button></div>
       <p class="hint" style="margin:12px 0 6px">区切り（読み取り画面の「コピー」で、JANの間に入れるもの）</p>
       <div class="scseps" id="scSepList"></div>
@@ -2410,18 +2414,45 @@ $('#scSndSeg').addEventListener('click', e => { const b = e.target.closest('[dat
 $('#scSepList').addEventListener('click', e => { const b = e.target.closest('[data-sep]'); if (!b) return; SC.sep = b.dataset.sep; lsSet('scSep', SC.sep); paintScSettings(); });
 paintScSettings();
 
-/* 音（iPhoneは画面に一度触れるまで鳴らせないので、触れるまでは左上に「タップで音オン」を出す） */
+/* 音
+   ・iPhoneは画面に一度触れるまで鳴らせないので、触れるまでは左上に「タップで音オン」を出す
+   ・iPhoneの「Web Audio」はマナーモードのスイッチで消えるため、ふつうの音声（audio）で鳴らす。
+     音量は、iPhoneの音量ボタン（メディアの音量）で決まる */
+const SC_BEEP_URL = (() => {
+  /* 「ピッ」という短い音（0.09秒）をその場で作る */
+  const rate = 22050, len = Math.floor(rate * 0.09), buf = new ArrayBuffer(44 + len * 2), v = new DataView(buf);
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + len * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, len * 2, true);
+  for (let i = 0; i < len; i++) {
+    const t = i / rate, env = Math.min(1, i / 60, (len - i) / 200);
+    v.setInt16(44 + i * 2, Math.round((Math.sin(2 * Math.PI * 2400 * t) > 0 ? 1 : -1) * 9000 * env), true);
+  }
+  try { return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' })); } catch (e) { return ''; }
+})();
 function scUnlock() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* 無い端末もある */ }
+  if (!SC.au && SC_BEEP_URL) {
+    SC.au = new Audio(SC_BEEP_URL); SC.au.preload = 'auto';
+    /* 触れた瞬間に一度だけ無音で再生して、以後鳴らせるようにする */
+    SC.au.muted = true;
+    const p = SC.au.play();
+    const ok = () => { SC.au.pause(); SC.au.currentTime = 0; SC.au.muted = false; SC.auOK = true; scPaintSnd(); };
+    if (p && p.then) p.then(ok, () => { SC.au = null; }); else ok();
+  }
   try {
     if (!SC.ac) { SC.ac = new (window.AudioContext || window.webkitAudioContext)(); SC.ac.onstatechange = scPaintSnd; }
     if (SC.ac.state === 'suspended') SC.ac.resume().then(scPaintSnd, scPaintSnd);
   } catch (e) { SC.ac = null; }
   scPaintSnd();
 }
-function scPaintSnd() { $('#scSnd').hidden = !(SC.snd && (!SC.ac || SC.ac.state !== 'running')); }
+function scPaintSnd() { $('#scSnd').hidden = !(SC.snd && !SC.auOK && (!SC.ac || SC.ac.state !== 'running')); }
 document.addEventListener('touchend', () => { if (SC.snd) scUnlock(); }, { passive: true });
 document.addEventListener('click', () => { if (SC.snd) scUnlock(); });
 function scBeep() {
+  if (SC.auOK && SC.au) {
+    try { SC.au.currentTime = 0; const p = SC.au.play(); if (p && p.catch) p.catch(() => {}); return; } catch (e) { /* 次の方法へ */ }
+  }
   try {
     if (!SC.ac) return;
     const o = SC.ac.createOscillator(), g = SC.ac.createGain();
@@ -2433,12 +2464,14 @@ function scBeep() {
 /* 読み取った一覧（各行のコピー・削除はJANリーダーと同じ形） */
 const SC_ICON_COPY = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h2"/></svg>';
 const SC_ICON_DEL = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
-function scInMemo(jan) { return !!(S.memo && S.memo.items.some(i => janKey(i.jan) === janKey(jan))); }
+function scInMemo(jan) { return SC.mode === 'memo' && !!(S.memo && S.memo.items.some(i => janKey(i.jan) === janKey(jan))); }
+/* 足していく先の検索欄（発注メモ＝商品を追加の検索欄、商品情報＝商品情報の検索欄） */
+const scTarget = () => $(SC.mode === 'info' ? '#infoSearch' : '#search');
 function scRender(newIndex, againIndex) {
   const n = SC.items.length;
-  $('#scTitle').textContent = SC.mode === 'memo' ? '検索欄に足す' : '商品情報を見る';
-  $('#scCount').textContent = SC.mode === 'memo' ? (n ? `読み取り ${n}件・新しいものは下` : '読み取るたびに検索欄へ足します') : '1つ読み取ると、その商品を表示します';
-  $('#scList').innerHTML = SC.mode !== 'memo' ? '<div class="sc-empty">バーコードを枠に合わせてください。</div>' : n ? SC.items.map((jan, i) => {
+  $('#scTitle').textContent = SC.mode === 'memo' ? '検索欄に足す' : '商品情報の検索欄に足す';
+  $('#scCount').textContent = n ? `読み取り ${n}件・新しいものは下` : '読み取るたびに検索欄へ足します';
+  $('#scList').innerHTML = n ? SC.items.map((jan, i) => {
     const p = productOf(jan);
     return `<div class="scrow${i === newIndex ? ' new' : ''}${i === againIndex ? ' again' : ''}" data-row="${i}">
       <span class="no">${i + 1}</span>
@@ -2446,7 +2479,6 @@ function scRender(newIndex, againIndex) {
       <button class="ib" data-sccopy="${i}" aria-label="コピー">${SC_ICON_COPY}</button>
       <button class="ib" data-scdel="${i}" aria-label="削除">${SC_ICON_DEL}</button></div>`;
   }).join('') : '<div class="sc-empty">まだ読み取っていません。<br>バーコードを枠に合わせてください。</div>';
-  $('#scAct').hidden = SC.mode !== 'memo';
   $('#scAdd').disabled = !n; $('#scClear').disabled = !n; $('#scCopy').disabled = !n;
   $('#scAddLabel').textContent = n ? `完了（${n}件）` : '完了';
   $('#scAdd').disabled = false;
@@ -2455,7 +2487,7 @@ function scRender(newIndex, againIndex) {
 }
 /* 検索欄 ＝ 開く前に入っていた文字 ＋ 読み取ったJAN（「,」でつなぐ） */
 function scSyncSearch() {
-  const el = $('#search'); if (!el) return;
+  const el = scTarget(); if (!el) return;
   el.value = SC.base.concat(SC.items).join(scSearchSep());
 }
 $('#scList').addEventListener('click', async e => {
@@ -2480,13 +2512,6 @@ function scPause() {
   tick(); SC.msgT = setInterval(tick, 200);
 }
 function scGot(code) {
-  if (SC.mode === 'info') {
-    if (SC.snd) scBeep();
-    closeScan();
-    $('#infoSearch').value = code; $('#infoSearch').dispatchEvent(new Event('input', { bubbles: true }));
-    toast('読み取りました：' + code);
-    return;
-  }
   const at = SC.items.findIndex(j => janKey(j) === janKey(code));
   if (at >= 0) { scRender(null, at); toast(`${code} は読み取り済みです（${at + 1}番）`); scPause(); return; }
   if (SC.base.some(j => janKey(j.replace(/[^0-9]/g, '')) === janKey(code))) { toast(`${code} はもう検索欄に入っています`); scPause(); return; }
@@ -2680,7 +2705,7 @@ $('#scStart').addEventListener('click', scStart);
 function openScan(mode) {
   SC.mode = mode; SC.items = [];
   /* 検索欄にすでに入っている文字は残し、その後ろに足していく */
-  SC.base = mode === 'memo' ? toHalf($('#search').value).split(/[,、;；\s]+/).map(s => s.trim()).filter(Boolean) : [];
+  SC.base = toHalf(scTarget().value).split(/[,、;；\s]+/).map(s => s.trim()).filter(Boolean);
   $('#vScan').hidden = false; document.body.style.overflow = 'hidden';
   $('#scMsg').textContent = ''; SC.pauseUntil = 0;
   scRender(); scPaintSnd(); scPaintTorch(); scStart();
@@ -2689,8 +2714,8 @@ function openScan(mode) {
 function closeScan() {
   scStop();
   $('#vScan').hidden = true; document.body.style.overflow = '';
-  if (SC.mode === 'memo' && SC.items.length) {
-    const el = $('#search'); el.dispatchEvent(new Event('input', { bubbles: true }));
+  if (SC.items.length) {
+    const el = scTarget(); el.dispatchEvent(new Event('input', { bubbles: true }));
     toast(`検索欄に${SC.items.length}件を足しました`);
   }
   SC.items = []; SC.base = [];

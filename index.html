@@ -455,7 +455,7 @@ footer.act p{margin:0 0 4px;font-size:13px;color:var(--sub);text-align:center}
     <button class="btn primary block" id="setSave">確認して保存</button>
     <button class="btn block" id="reloadProducts" style="margin-top:8px">商品データを読み直す</button>
     <div class="card" style="margin-top:16px">
-      <h2>接続先（GASのURLと合言葉）</h2>
+      <h2>接続先（GASのURLとパスワード）</h2>
       <p class="hint" id="conNow"></p>
       <button class="btn block" id="toConnect"><i class="ti ti-plug" aria-hidden="true"></i>接続先を変える</button>
     </div>
@@ -481,9 +481,9 @@ footer.act p{margin:0 0 4px;font-size:13px;color:var(--sub);text-align:center}
     <div class="card">
       <h2>GASのURL（https://script.google.com/…/exec）</h2>
       <input class="txt" id="conUrl" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec">
-      <h2 style="margin-top:14px">合言葉</h2>
-      <input class="txt" id="conToken" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="GASに書いた合言葉">
-      <p class="hint">GASのURL（デプロイしたときのウェブアプリのURL）と、GASに書いた合言葉を入れます。URLと合言葉は、このスマホだけに保存されます。</p>
+      <h2 style="margin-top:14px">パスワード</h2>
+      <input class="txt" id="conToken" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="GASに書いたパスワード">
+      <p class="hint">GASのURL（デプロイしたときのウェブアプリのURL）と、GASに書いたパスワードを入れます。URLとパスワードは、このスマホだけに保存されます。</p>
     </div>
     <div id="conMsg"></div>
     <button class="btn primary block" id="conSave">保存して接続</button>
@@ -750,7 +750,7 @@ async function boot() {
     S.favs = new Set(d.favorites.map(String));
     loadNotePrefs(d.notePrefs);
     S.favGroups = Array.isArray(d.favGroups) ? d.favGroups : [];
-    S.memos = d.memos; S.settings = d.settings; S.userName = d.userName || '';
+    S.memos = d.memos; S.settings = d.settings;
     if (d.theme && d.theme !== (document.documentElement.getAttribute('data-theme') || 'std')) applyTheme(d.theme);
     const mig = S.memos.filter(m => !m.method && legacyMethod(m));
     mig.forEach(m => { m.method = legacyMethod(m); });
@@ -763,7 +763,7 @@ async function boot() {
     openConnect('起動できませんでした：' + errText(e));
   }
 }
-/* 接続の設定（URLと合言葉はこのスマホのlocalStorageに保存） */
+/* 接続の設定（URLとパスワードはこのスマホのlocalStorageに保存） */
 function openConnect(msg) {
   $('#conUrl').value = API.url; $('#conToken').value = API.token;
   $('#conMsg').innerHTML = msg ? `<div class="banner warn">${esc(msg)}</div>` : '';
@@ -774,7 +774,7 @@ function openConnect(msg) {
 $('#conSave').addEventListener('click', async () => {
   const url = $('#conUrl').value.trim(), token = $('#conToken').value.trim();
   if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(url)) { $('#conMsg').innerHTML = '<div class="banner warn">URLは https://script.google.com/ で始まり /exec で終わるものを入れてください。</div>'; return; }
-  if (token.length < 6) { $('#conMsg').innerHTML = '<div class="banner warn">合言葉は6文字以上です。</div>'; return; }
+  if (token.length < 6) { $('#conMsg').innerHTML = '<div class="banner warn">パスワードは6文字以上です。</div>'; return; }
   const changed = url !== API.url;
   API.url = url; API.token = token; lsSet('apiUrl', url); lsSet('apiToken', token);
   if (changed) { try { localStorage.removeItem('productsCache3'); } catch (e) { /* 無視 */ } }
@@ -2266,7 +2266,7 @@ $('#dtClose').addEventListener('click', () => { $('#detail').hidden = true; });
 /* ---------- 設定 ---------- */
 function renderSettings() {
   const s = S.settings;
-  $('#conNow').textContent = (S.userName ? `利用者：${S.userName}　` : '') + '接続先：' + (API.url ? API.url.replace(/^(https:\/\/script\.google\.com\/macros\/s\/.{6}).*(.{6}\/exec)$/, '$1…$2') : '未設定');
+  $('#conNow').textContent = '接続先：' + (API.url ? API.url.replace(/^(https:\/\/script\.google\.com\/macros\/s\/.{6}).*(.{6}\/exec)$/, '$1…$2') : '未設定');
   $('#setProduct').value = s.productUrl; $('#setFolder').value = s.folderUrl; $('#setList').value = s.listFolderUrl;
   $('#setProductNow').textContent = s.productError ? s.productError : `現在：${s.productName}${S.productsReady ? `（${S.products.length.toLocaleString('ja-JP')}件${S.extraList && S.extraList.length ? `・2シート目 ${S.extraList.length.toLocaleString('ja-JP')}件` : ''}${S.skipped ? `、JANが読めない・重複 ${S.skipped}件は除外` : ''}）` : ''}`;
   $('#setFolderNow').textContent = s.folderError ? s.folderError : `現在：${s.folderName}`;
@@ -2418,47 +2418,37 @@ paintScSettings();
    ・iPhoneは画面に一度触れるまで鳴らせないので、触れるまでは左上に「タップで音オン」を出す
    ・iPhoneの「Web Audio」はマナーモードのスイッチで消えるため、ふつうの音声（audio）で鳴らす。
      音量は、iPhoneの音量ボタン（メディアの音量）で決まる */
-const SC_BEEP_URL = (() => {
-  /* 「ピッ」という短い音（0.09秒）をその場で作る */
-  const rate = 22050, len = Math.floor(rate * 0.09), buf = new ArrayBuffer(44 + len * 2), v = new DataView(buf);
+const scWav = (sec, loud) => {
+  /* 「ピッ」という短い音（loud=false なら無音）をその場で作る */
+  const rate = 22050, len = Math.floor(rate * sec), buf = new ArrayBuffer(44 + len * 2), v = new DataView(buf);
   const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
   w(0, 'RIFF'); v.setUint32(4, 36 + len * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
   v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, len * 2, true);
   for (let i = 0; i < len; i++) {
     const t = i / rate, env = Math.min(1, i / 60, (len - i) / 200);
-    v.setInt16(44 + i * 2, Math.round((Math.sin(2 * Math.PI * 2400 * t) > 0 ? 1 : -1) * 9000 * env), true);
+    v.setInt16(44 + i * 2, loud ? Math.round((Math.sin(2 * Math.PI * 2400 * t) > 0 ? 1 : -1) * 9000 * env) : 0, true);
   }
   try { return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' })); } catch (e) { return ''; }
-})();
+};
+const SC_BEEP_URL = scWav(0.09, true), SC_SILENT_URL = scWav(0.05, false);
+/* 画面に触れた瞬間に「無音」を一度だけ再生して、以後「ピッ」を鳴らせるようにする
+   （接続したときや起動したときに音が鳴らないよう、ここでは音の出ないものを使う） */
 function scUnlock() {
   try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* 無い端末もある */ }
-  if (!SC.au && SC_BEEP_URL) {
-    SC.au = new Audio(SC_BEEP_URL); SC.au.preload = 'auto';
-    /* 触れた瞬間に一度だけ無音で再生して、以後鳴らせるようにする */
-    SC.au.muted = true;
+  if (!SC.au && SC_BEEP_URL && SC_SILENT_URL) {
+    SC.au = new Audio(SC_SILENT_URL); SC.au.preload = 'auto';
     const p = SC.au.play();
-    const ok = () => { SC.au.pause(); SC.au.currentTime = 0; SC.au.muted = false; SC.auOK = true; scPaintSnd(); };
+    const ok = () => { try { SC.au.pause(); } catch (e) { /* 無視 */ } SC.au.src = SC_BEEP_URL; SC.au.load(); SC.auOK = true; scPaintSnd(); };
     if (p && p.then) p.then(ok, () => { SC.au = null; }); else ok();
   }
-  try {
-    if (!SC.ac) { SC.ac = new (window.AudioContext || window.webkitAudioContext)(); SC.ac.onstatechange = scPaintSnd; }
-    if (SC.ac.state === 'suspended') SC.ac.resume().then(scPaintSnd, scPaintSnd);
-  } catch (e) { SC.ac = null; }
   scPaintSnd();
 }
-function scPaintSnd() { $('#scSnd').hidden = !(SC.snd && !SC.auOK && (!SC.ac || SC.ac.state !== 'running')); }
+function scPaintSnd() { $('#scSnd').hidden = !(SC.snd && !SC.auOK); }
 document.addEventListener('touchend', () => { if (SC.snd) scUnlock(); }, { passive: true });
 document.addEventListener('click', () => { if (SC.snd) scUnlock(); });
 function scBeep() {
-  if (SC.auOK && SC.au) {
-    try { SC.au.currentTime = 0; const p = SC.au.play(); if (p && p.catch) p.catch(() => {}); return; } catch (e) { /* 次の方法へ */ }
-  }
-  try {
-    if (!SC.ac) return;
-    const o = SC.ac.createOscillator(), g = SC.ac.createGain();
-    o.type = 'square'; o.frequency.value = 2400; g.gain.value = 0.08;
-    o.connect(g); g.connect(SC.ac.destination); o.start(); o.stop(SC.ac.currentTime + 0.08);
-  } catch (e) { /* 音が出なくても続ける */ }
+  if (!SC.auOK || !SC.au) return;
+  try { SC.au.currentTime = 0; const p = SC.au.play(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* 音が出なくても続ける */ }
 }
 
 /* 読み取った一覧（各行のコピー・削除はJANリーダーと同じ形） */

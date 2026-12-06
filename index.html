@@ -2566,11 +2566,9 @@ $('#scList').addEventListener('click', async e => {
   const d = e.target.closest('[data-scdel]'); if (!d) return; SC.items.splice(+d.dataset.scdel, 1); scSyncSearch(); scRender();
 });
 $('#scClear').addEventListener('click', () => {
-  /* 1件ずつの削除と同じく、確認なしでその場で一覧から消す */
+  /* 1件ずつの削除と同じく、確認なしでその場で一覧と検索欄から消す（読み取る前から検索欄にあったものは残る） */
   if (!SC.items.length) return;
-  /* 検索欄はそのまま残す：消した分は「もともと検索欄に入っていたもの」として扱う */
-  SC.base = SC.base.concat(SC.items); SC.kept = (SC.kept || 0) + SC.items.length;
-  SC.items = []; scRender();
+  SC.items = []; scSyncSearch(); scRender();
 });
 
 /* 読み取ったら：設定の秒数だけ次の読み取りを休む */
@@ -2790,12 +2788,11 @@ function openScan(mode) {
 function closeScan() {
   scStop();
   $('#vScan').hidden = true; document.body.style.overflow = '';
-  const added = SC.items.length + (SC.kept || 0);
-  if (added) {
+  if (SC.items.length) {
     const el = scTarget(); el.dispatchEvent(new Event('input', { bubbles: true }));
-    toast(`検索欄に${added}件を足しました`);
+    toast(`検索欄に${SC.items.length}件を足しました`);
   }
-  SC.items = []; SC.base = []; SC.kept = 0;
+  SC.items = []; SC.base = [];
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-scan]'); if (b) { e.preventDefault(); openScan(b.dataset.scan); } });
 $('#scBack').addEventListener('click', () => closeScan());

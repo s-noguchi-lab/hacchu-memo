@@ -304,6 +304,17 @@ footer.act p{margin:0 0 4px;font-size:13px;color:var(--sub);text-align:center}
 .fgh .fgt .grow{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fgh .link{min-height:34px;padding:4px 0;font-size:13px}
 .st button.pick .box{margin-right:2px}
+/* 店舗の並べ替え（長押しでドラッグ） */
+.st[data-grp]{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;position:relative;background:var(--sheet)}
+.st .grip{width:14px;height:22px;flex:none;margin:0 4px 0 2px;opacity:.35;background:radial-gradient(circle,var(--sub) 1.6px,transparent 1.8px) 0 0/7px 7px}
+#storeList.dragging{overflow:hidden}
+#storeList.dragging .st.shift{transition:transform .15s ease}
+.st.lift{z-index:3;border-radius:12px;border-bottom-color:transparent;box-shadow:0 8px 22px rgba(0,0,0,.22);background:var(--surf)}
+.st.lift .grip{opacity:.8}
+.fgb{display:flow-root;position:relative;background:var(--sheet)}
+.fgb[data-gid] .fgh{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#storeList.dragging .fgb.shift{transition:transform .15s ease}
+.fgb.lift{z-index:3;border-radius:12px;box-shadow:0 8px 22px rgba(0,0,0,.22);background:var(--surf);padding:0 8px}
 .fgrow{display:flex;align-items:center;gap:4px;padding:8px 0;border-bottom:1px solid var(--line)}
 .fgrow b{flex:1;min-width:0;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fgrow small{color:var(--sub);font-weight:400;font-size:12px;margin-left:4px}
@@ -468,7 +479,7 @@ footer.act p{margin:0 0 4px;font-size:13px;color:var(--sub);text-align:center}
       <h2>バーコード読み取り（JANリーダー）</h2>
       <p class="hint" style="margin:0 0 6px">読み取りの間隔（1つ読み取ってから、次を読み取るまで）</p>
       <div class="seg" id="scGapSeg"></div>
-      <p class="hint" style="margin:12px 0 6px">読み取ったときの音（音量はiPhoneの音量ボタンで調整。マナーモードでも鳴ります）</p>
+      <p class="hint" style="margin:12px 0 6px">読み取ったときの音（音量はiPhoneの音量ボタンで調整。マナーモードのときは鳴りません）</p>
       <div class="seg" id="scSndSeg"><button data-s="1">オン</button><button data-s="0">オフ</button></div>
       <button class="fold sub" id="sepFold" aria-expanded="false"><span class="ft">区切り（「コピー」でJANの間に入れるもの）</span><span class="now" id="sepNow"></span><i class="ti ti-chevron-right chev" aria-hidden="true"></i></button>
       <div id="sepBody" hidden>
@@ -973,7 +984,6 @@ function openStores(cb, withMethod) {
   SP.multi = !!withMethod; SP.sel = [];
   $('#newMethodRow').hidden = !withMethod;
   $('#storeTitle').textContent = withMethod ? '新しいメモ' : '店舗を選ぶ';
-  $('#storeHint').textContent = withMethod ? '店舗にチェックを入れて、下のボタンを押してください。★を押すと、よく行く店として最初に表示されます。' : '★を押すと、よく行く店として最初に表示されます。';
   paintNewMethod(); renderStoreList(); $('#storeSheet').hidden = false;
 }
 function paintStoresMake() {
@@ -995,27 +1005,137 @@ $('#storesMake').addEventListener('click', () => {
 });
 const storeOf = k => S.stores.find(s => s.k === k) || { k, name: '店舗名不明' };
 $('#newMethod').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { S.newMethod = b.dataset.v; lsSet('lastMethod', S.newMethod); paintNewMethod(); } });
-function storeRow(s) {
+/* ---------- 店舗の並べ替え（店舗名を長押し → そのまま上下にドラッグ） ----------
+   ・お気に入りの一覧（検索していないとき）だけで使える。動かせるのは同じグループの中だけ
+   ・指を止めて長押しすると行が浮き上がる。押してすぐ動かしたときは、ふつうのスクロールになる
+   ・離すと、その順番で自動保存する（グループなしの店＝お気に入りの順、グループの店＝グループの順） */
+let storeSortT = 0, storeSortDirty = { fav: false, grp: false };
+function saveStoreOrderSoon() {
+  clearTimeout(storeSortT);
+  storeSortT = setTimeout(() => {
+    if (storeSortDirty.fav) call('saveFavorites', [...S.favs]).catch(err => toast('並び順を保存できませんでした：' + errText(err)));
+    if (storeSortDirty.grp) saveFavGroups();
+    storeSortDirty = { fav: false, grp: false };
+  }, 600);
+}
+/* grp の中の店を、keys の順番に並べ直して保存する */
+function setStoreOrder(grp, keys) {
+  if (grp === '_rest') {
+    const arr = [...S.favs], set = new Set(keys); let i = 0;
+    /* グループに入っている店の位置はそのままにして、グループなしの店だけを入れ替える */
+    S.favs = new Set(arr.map(k => set.has(k) ? keys[i++] : k)); storeSortDirty.fav = true;
+  } else {
+    const g = (S.favGroups || []).find(x => x.id === grp); if (!g) return;
+    const set = new Set(keys); let i = 0;
+    g.stores = g.stores.map(k => set.has(k) ? keys[i++] : k); storeSortDirty.grp = true;
+  }
+  saveStoreOrderSoon();
+}
+/* 長押しドラッグのしくみ（店舗の行・グループのまとまり、どちらも同じ動き）
+   SD.kind：'row'＝店舗の行（同じグループの中だけ動く）／'grp'＝グループのまとまり（グループなしは動かさない） */
+const SD = { timer: 0, el: null, kind: '', items: [], tops: [], hs: [], y0: 0, x0: 0, from: 0, to: 0, on: false, noClick: 0, k: 1 };
+function sdCancelWait() { clearTimeout(SD.timer); SD.timer = 0; }
+function sdBegin() {
+  const el = SD.el; if (!el) return;
+  const box = $('#storeList');
+  SD.items = SD.kind === 'row' ? [...box.querySelectorAll(`.st[data-grp="${CSS.escape(el.dataset.grp)}"]`)] : [...box.querySelectorAll('.fgb[data-gid]')];
+  if (SD.items.length < 2) { SD.el = null; return; }
+  /* SD.k：画面の拡大率（ふつうは1。拡大表示しているときも指の動きとずれないように） */
+  SD.k = (el.getBoundingClientRect().height / el.offsetHeight) || 1;
+  SD.tops = SD.items.map(x => x.getBoundingClientRect().top / SD.k); SD.hs = SD.items.map(x => x.offsetHeight);
+  SD.from = SD.to = SD.items.indexOf(el); SD.on = true; SD.scroll0 = box.scrollTop;
+  el.classList.add('lift'); box.classList.add('dragging');
+  SD.items.forEach(x => { if (x !== el) x.classList.add('shift'); });
+  try { if (navigator.vibrate) navigator.vibrate(15); } catch (e) { /* iPhoneは振動しない */ }
+}
+function sdMove(y) {
+  const box = $('#storeList'), bb = box.getBoundingClientRect();
+  /* 端に近づいたら一覧を少しずつスクロール */
+  if (y < bb.top + 44) box.scrollTop -= 8; else if (y > bb.bottom - 44) box.scrollTop += 8;
+  const f = SD.from, n = SD.items.length, h = SD.hs[f];
+  const dy = (y - SD.y0) / SD.k + (box.scrollTop - SD.scroll0);
+  /* 動かせるのは、最初のものの位置から最後のものの位置まで */
+  const min = SD.tops[0] - SD.tops[f], max = SD.tops[n - 1] + SD.hs[n - 1] - h - SD.tops[f];
+  const d = Math.max(min, Math.min(max, dy)), top = SD.tops[f] + d, bottom = top + h;
+  SD.el.style.transform = `translateY(${d}px) scale(1.02)`;
+  /* 上へ動かすときは上の端が、下へ動かすときは下の端が、ほかのものの真ん中を越えたら入れ替わる */
+  let to = f;
+  for (let i = 0; i < n; i++) { if (i === f) continue; const c = SD.tops[i] + SD.hs[i] / 2; if (i < f && top < c) to = Math.min(to, i); if (i > f && bottom > c) to = Math.max(to, i); }
+  SD.to = to;
+  SD.items.forEach((x, i) => {
+    if (i === f) return;
+    let s = 0;
+    if (to > f && i > f && i <= to) s = -h;
+    if (to < f && i < f && i >= to) s = h;
+    x.style.transform = s ? `translateY(${s}px)` : '';
+  });
+}
+function sdEnd() {
+  sdCancelWait();
+  if (!SD.on) { SD.el = null; return; }
+  SD.on = false; SD.noClick = Date.now();
+  if (SD.to !== SD.from) {
+    if (SD.kind === 'row') {
+      const keys = SD.items.map(x => x.dataset.k); const [k] = keys.splice(SD.from, 1); keys.splice(SD.to, 0, k); setStoreOrder(SD.el.dataset.grp, keys);
+    } else {
+      const ids = SD.items.map(x => x.dataset.gid); const [g] = ids.splice(SD.from, 1); ids.splice(SD.to, 0, g); setGroupOrder(ids);
+    }
+  }
+  $('#storeList').classList.remove('dragging'); SD.el = null; SD.items = [];
+  renderStoreList();
+}
+/* グループの順番を ids の順に並べ直して保存（一覧に出ていないグループの位置はそのまま） */
+function setGroupOrder(ids) {
+  const set = new Set(ids), byId = new Map(S.favGroups.map(g => [g.id, g])); let i = 0;
+  S.favGroups = S.favGroups.map(g => set.has(g.id) ? byId.get(ids[i++]) : g);
+  storeSortDirty.grp = true; saveStoreOrderSoon();
+}
+function sdDown(e, x, y) {
+  if (e.target.closest('[data-star],[data-fgall]')) return;
+  const r = e.target.closest('.st[data-grp]'), g = !r && e.target.closest('.fgh') && e.target.closest('.fgb[data-gid]');
+  if (!r && !g) return;
+  SD.el = r || g; SD.kind = r ? 'row' : 'grp'; SD.x0 = x; SD.y0 = y; SD.on = false;
+  sdCancelWait(); SD.timer = setTimeout(sdBegin, 420);
+}
+function sdDrag(e, x, y) {
+  if (!SD.el) return;
+  if (!SD.on) { if (Math.abs(y - SD.y0) > 8 || Math.abs(x - SD.x0) > 8) { sdCancelWait(); SD.el = null; } return; }
+  e.preventDefault(); sdMove(y);
+}
+const stList = $('#storeList');
+stList.addEventListener('touchstart', e => { const t = e.touches[0]; if (e.touches.length === 1) sdDown(e, t.clientX, t.clientY); }, { passive: true });
+stList.addEventListener('touchmove', e => { const t = e.touches[0]; sdDrag(e, t.clientX, t.clientY); }, { passive: false });
+stList.addEventListener('touchend', sdEnd); stList.addEventListener('touchcancel', sdEnd);
+/* パソコンのマウスでも同じように動かせる */
+stList.addEventListener('mousedown', e => { if (e.button === 0) sdDown(e, e.clientX, e.clientY); });
+document.addEventListener('mousemove', e => { if (SD.el) sdDrag(e, e.clientX, e.clientY); });
+document.addEventListener('mouseup', () => { if (SD.el) sdEnd(); });
+/* 長押しで出る文字選択やメニューを出さない */
+stList.addEventListener('contextmenu', e => { if (e.target.closest('.st[data-grp],.fgb[data-gid] .fgh')) e.preventDefault(); });
+function storeRow(s, grp) {
   const fav = S.favs.has(s.k), draft = S.memos.filter(m => m.store === s.k && isDraft(m)).length, on = SP.multi && SP.sel.includes(s.k);
-  return `<div class="st"><button class="pick" data-k="${esc(s.k)}">${SP.multi ? `<span class="box ${on ? 'on' : ''}">${on ? '✓' : ''}</span>` : ''}<span class="no">${esc(s.k)}</span><span class="grow">${esc(s.name)}</span>${draft ? `<span class="tag warn draft">メモ${draft}件</span>` : ''}</button><button class="star ${fav ? 'on' : ''}" data-star="${esc(s.k)}" aria-label="お気に入り">★</button></div>`;
+  return `<div class="st"${grp ? ` data-grp="${esc(grp)}" data-k="${esc(s.k)}"` : ''}><button class="pick" data-k="${esc(s.k)}">${SP.multi ? `<span class="box ${on ? 'on' : ''}">${on ? '✓' : ''}</span>` : ''}<span class="no">${esc(s.k)}</span><span class="grow">${esc(s.name)}</span>${draft ? `<span class="tag warn draft">メモ${draft}件</span>` : ''}</button><button class="star ${fav ? 'on' : ''}" data-star="${esc(s.k)}" aria-label="お気に入り">★</button>${grp ? '<span class="grip" aria-hidden="true"></span>' : ''}</div>`;
 }
 function renderStoreList() {
   const raw = toHalf($('#storeSearch').value).trim(), q = norm(raw);
   let list, extra = '';
+  const canSort = !q && S.favs.size >= 2;
+  $('#storeHint').textContent = (SP.multi ? '店舗にチェックを入れて、下のボタンを押してください。' : '') + '★を押すと、よく行く店として最初に表示されます。' + (canSort ? '店舗名やグループ名を長押しすると、ドラッグで順番を変えられます。' : '');
   if (!q) {
     if (!S.favs.size) { $('#storeList').innerHTML = '<p class="hint">店番か店舗名で検索してください。</p>'; paintStoresMake(); return; }
     /* お気に入りをグループごとに並べる。どのグループにも入っていない店は最後に */
     const inGroup = new Set(); let h = '';
+    const rows = (ks, grp) => ks.map(k => storeRow(storeOf(k), grp)).join('');
     (S.favGroups || []).forEach(g => {
       const ks = g.stores.filter(k => S.favs.has(k)); if (!ks.length) return;
       ks.forEach(k => inGroup.add(k));
       const closed = SP.closed.has(g.id);
-      h += `<div class="fgh"><button class="fgt" data-fg="${esc(g.id)}"><i class="ti ti-folder" aria-hidden="true"></i><span class="grow">${esc(g.name)}（${ks.length}店）</span><i class="ti ti-chevron-${closed ? 'down' : 'up'}" aria-hidden="true"></i></button>${SP.multi ? `<button class="link" data-fgall="${esc(g.id)}">${ks.every(k => SP.sel.includes(k)) ? '選択を外す' : 'まとめて選択'}</button>` : ''}</div>` + (closed ? '' : ks.map(k => storeRow(storeOf(k))).join(''));
+      h += `<div class="fgb" data-gid="${esc(g.id)}"><div class="fgh"><button class="fgt" data-fg="${esc(g.id)}"><i class="ti ti-folder" aria-hidden="true"></i><span class="grow">${esc(g.name)}（${ks.length}店）</span><i class="ti ti-chevron-${closed ? 'down' : 'up'}" aria-hidden="true"></i></button>${SP.multi ? `<button class="link" data-fgall="${esc(g.id)}">${ks.every(k => SP.sel.includes(k)) ? '選択を外す' : 'まとめて選択'}</button>` : ''}</div>` + (closed ? '' : rows(ks, g.id)) + '</div>';
     });
     const rest = [...S.favs].filter(k => !inGroup.has(k));
     if (rest.length) {
-      if (h) { const closed = SP.closed.has('_rest'); h += `<div class="fgh"><button class="fgt muted" data-fg="_rest"><i class="ti ti-star" aria-hidden="true"></i><span class="grow">グループなし（${rest.length}店）</span><i class="ti ti-chevron-${closed ? 'down' : 'up'}" aria-hidden="true"></i></button></div>` + (closed ? '' : rest.map(k => storeRow(storeOf(k))).join('')); }
-      else h = rest.map(k => storeRow(storeOf(k))).join('');
+      if (h) { const closed = SP.closed.has('_rest'); h += `<div class="fgb"><div class="fgh"><button class="fgt muted" data-fg="_rest"><i class="ti ti-star" aria-hidden="true"></i><span class="grow">グループなし（${rest.length}店）</span><i class="ti ti-chevron-${closed ? 'down' : 'up'}" aria-hidden="true"></i></button></div>` + (closed ? '' : rows(rest, '_rest')) + '</div>'; }
+      else h = rows(rest, '_rest');
     }
     $('#storeList').innerHTML = h; paintStoresMake(); return;
   } else if (/^\d+$/.test(q)) {
@@ -1025,12 +1145,14 @@ function renderStoreList() {
   } else {
     list = S.stores.filter(s => s.key.includes(q)).slice(0, 60);
   }
-  $('#storeList').innerHTML = extra + list.map(storeRow).join('') || '<p class="hint">該当する店舗がありません。</p>';
+  $('#storeList').innerHTML = extra + list.map(s => storeRow(s)).join('') || '<p class="hint">該当する店舗がありません。</p>';
   paintStoresMake();
 }
 $('#storesDone').addEventListener('click', () => { $('#storeSheet').hidden = true; });
 $('#storeSearch').addEventListener('input', renderStoreList);
 $('#storeList').addEventListener('click', e => {
+  /* ドラッグを終えた直後の「押した」扱いは無視する（店が選ばれてしまわないように） */
+  if (Date.now() - SD.noClick < 400) { e.preventDefault(); return; }
   const star = e.target.closest('[data-star]');
   if (star) {
     const k = star.dataset.star;
@@ -2356,7 +2478,7 @@ $('#toSettings').addEventListener('click', () => { SET_FOLDS.forEach(([b, body])
 /* ---------- お気に入り店舗のグループ ---------- */
 function renderFavGroups() {
   const gs = S.favGroups || [];
-  $('#fgList').innerHTML = gs.length ? gs.map(g => { const n = g.stores.filter(k => S.favs.has(k)).length; return `<div class="fgrow"><b>${esc(g.name)}<small>${n}店</small></b><button class="link" data-fgs="${esc(g.id)}">店舗を選ぶ</button><button class="link" data-fgr="${esc(g.id)}">名前</button><button class="link danger" data-fgd="${esc(g.id)}">削除</button></div>`; }).join('') : '<p class="hint" style="margin:0">まだグループはありません。</p>';
+  $('#fgList').innerHTML = gs.length ? gs.map(g => { const n = g.stores.filter(k => S.favs.has(k)).length; return `<div class="fgrow"><b>${esc(g.name)}<small>${n}店</small></b><button class="link" data-fgs="${esc(g.id)}">店舗を選ぶ</button><button class="link" data-fgo="${esc(g.id)}">店番順</button><button class="link" data-fgr="${esc(g.id)}">名前</button><button class="link danger" data-fgd="${esc(g.id)}">削除</button></div>`; }).join('') : '<p class="hint" style="margin:0">まだグループはありません。</p>';
 }
 function saveFavGroups() { call('saveFavGroups', JSON.parse(JSON.stringify(S.favGroups))).catch(e => toast('保存できませんでした：' + errText(e))); }
 async function askGroupName(title, now) {
@@ -2377,7 +2499,8 @@ async function chooseGroupStores(g) {
   body.onclick = e => { const b = e.target.closest('[data-ck]'); if (!b) return; const k = b.dataset.ck; if (sel.has(k)) sel.delete(k); else sel.add(k); $('#ckBox').innerHTML = draw(); };
   const ok = await p; body.onclick = null;
   if (!ok) return;
-  g.stores = favs.filter(k => sel.has(k));
+  /* 並べ替えた順番を崩さない：もとからある店はその順のまま、新しく入れた店は後ろに足す */
+  g.stores = g.stores.filter(k => sel.has(k)).concat(favs.filter(k => sel.has(k) && !g.stores.includes(k)));
   renderFavGroups(); saveFavGroups();
 }
 $('#fgAdd').addEventListener('click', async () => {
@@ -2389,8 +2512,14 @@ $('#fgAdd').addEventListener('click', async () => {
   await chooseGroupStores(g);
 });
 $('#fgList').addEventListener('click', async e => {
-  const b = e.target.closest('[data-fgs],[data-fgr],[data-fgd]'); if (!b) return;
-  const g = S.favGroups.find(x => x.id === (b.dataset.fgs || b.dataset.fgr || b.dataset.fgd)); if (!g) return;
+  const b = e.target.closest('[data-fgs],[data-fgo],[data-fgr],[data-fgd]'); if (!b) return;
+  const g = S.favGroups.find(x => x.id === (b.dataset.fgs || b.dataset.fgo || b.dataset.fgr || b.dataset.fgd)); if (!g) return;
+  /* 店番順：グループの中の店を、店番の小さい順に並べ直す */
+  if (b.dataset.fgo) {
+    if (g.stores.length < 2) { toast('並べ替える店舗がありません'); return; }
+    if (!await ask('店番の小さい順に並べますか？', `<p>「${esc(g.name)}」の店舗を、店番の小さい順に並べ直します。</p><p class="hint" style="margin:0">あとから店舗を選ぶ画面で、店舗名を長押しして順番を変えることもできます。</p>`, '並べる')) return;
+    g.stores = g.stores.slice().sort((a, b2) => (+a) - (+b2)); renderFavGroups(); saveFavGroups(); toast(`「${g.name}」を店番順にしました`); return;
+  }
   if (b.dataset.fgs) { await chooseGroupStores(g); return; }
   if (b.dataset.fgr) { const n = await askGroupName('グループ名を変更', g.name); if (!n) return; g.name = n; renderFavGroups(); saveFavGroups(); return; }
   if (!await ask('グループを削除しますか？', `<p>「${esc(g.name)}」を削除します。店舗のお気に入り（★）はそのまま残ります。</p>`, '削除する')) return;
@@ -2456,33 +2585,19 @@ paintScSettings();
 
 /* 音
    ・iPhoneは画面に一度触れるまで鳴らせないので、触れるまでは左上に「タップで音オン」を出す
-   ・iPhoneの「Web Audio」はマナーモードのスイッチで消えるため、ふつうの音声（audio）で鳴らす。
-     音量は、iPhoneの音量ボタン（メディアの音量）で決まる */
-const scWav = (sec, loud) => {
-  /* 「ピッ」という短い音（loud=false なら無音）をその場で作る */
-  const rate = 22050, len = Math.floor(rate * sec), buf = new ArrayBuffer(44 + len * 2), v = new DataView(buf);
-  const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
-  w(0, 'RIFF'); v.setUint32(4, 36 + len * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, len * 2, true);
-  for (let i = 0; i < len; i++) {
-    const t = i / rate, env = Math.min(1, i / 60, (len - i) / 200);
-    v.setInt16(44 + i * 2, loud ? Math.round((Math.sin(2 * Math.PI * 2400 * t) > 0 ? 1 : -1) * 9000 * env) : 0, true);
-  }
-  try { return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' })); } catch (e) { return ''; }
-};
-const SC_BEEP_URL = scWav(0.09, true), SC_SILENT_URL = scWav(0.05, false);
-/* 画面に触れた瞬間に「無音」を一度だけ再生して、以後「ピッ」を鳴らせるようにする
-   （接続したときや起動したときに音が鳴らないよう、ここでは音の出ないものを使う） */
-/* 遅れの少ない鳴らし方：iOS 17以降は、音を前もって用意しておき（AudioBuffer）、すぐ鳴らす。
-   「再生」用の設定（audioSession）にするので、マナーモードでも鳴る。それより古い端末は audio で鳴らす */
+   ・音は前もって用意しておき（AudioBuffer）、読み取った瞬間にすぐ鳴らす
+   ・音量は、iPhoneの音量ボタンで決まる */
 /* 音が止まる対策：
    iPhoneは、別のアプリに切り替えたり、画面の見た目が大きく変わったりすると、音の準備を止めてしまうことがある。
    そこで、①別のアプリから戻ったとき ②デザインを変えたとき に「作り直しが必要」の印を付け、
    次に画面に触れたときに作り直す。③読み取り画面を開くとき（バーコードのボタンを押した瞬間）は毎回作り直す */
+/* マナーモード対応：
+   音は「Web Audio」だけで鳴らし、音の種類を「周りの音（ambient）」にする。
+   こうすると、iPhoneのマナーモード（横のスイッチ）がオンのときは鳴らず、オフのときだけ鳴る。
+   （ふつうの音声＝audio はマナーモードでも鳴ってしまうので使わない） */
 function scPrepFast(force) {
   try {
-    if (!navigator.audioSession) return;
-    navigator.audioSession.type = 'playback';
+    if (navigator.audioSession) navigator.audioSession.type = 'ambient';
     if (SC.ac && (force || SC.ac.state === 'closed' || SC.ac.state === 'interrupted')) { try { SC.ac.close(); } catch (e) { /* 無視 */ } SC.ac = null; }
     if (!SC.ac) {
       SC.ac = new (window.AudioContext || window.webkitAudioContext)();
@@ -2490,31 +2605,20 @@ function scPrepFast(force) {
       const rate = SC.ac.sampleRate, len = Math.floor(rate * 0.09), b = SC.ac.createBuffer(1, len, rate), d = b.getChannelData(0);
       for (let i = 0; i < len; i++) { const env = Math.min(1, i / 60, (len - i) / 200); d[i] = (Math.sin(2 * Math.PI * 2400 * i / rate) > 0 ? 1 : -1) * 0.28 * env; }
       SC.buf = b;
+      /* 画面に触れた瞬間に「無音」を一度鳴らして、以後「ピッ」を鳴らせるようにする（起動や接続で音は出ない） */
+      try { const s = SC.ac.createBufferSource(); s.buffer = SC.ac.createBuffer(1, 1, rate); s.connect(SC.ac.destination); s.start(0); } catch (e) { /* 無視 */ }
     }
     if (SC.ac.state !== 'running') SC.ac.resume().then(scPaintSnd, () => {});
   } catch (e) { SC.ac = null; }
 }
-function scPrimeAudio() {
-  /* 無音を一度だけ再生してから「ピッ」に差し替える（作り直すときも同じ） */
-  if (!SC_BEEP_URL || !SC_SILENT_URL) return;
-  const el = SC.au || new Audio(); SC.au = el; el.preload = 'auto';
-  SC.auOK = false;
-  try { el.pause(); } catch (e) { /* 無視 */ }
-  el.src = SC_SILENT_URL;
-  const p = el.play();
-  const ok = () => { try { el.pause(); } catch (e) { /* 無視 */ } el.src = SC_BEEP_URL; el.load(); SC.auOK = true; scPaintSnd(); };
-  if (p && p.then) p.then(ok, () => { scPaintSnd(); }); else ok();
-}
 function scUnlock(force) {
   if (SC.stale) { force = true; SC.stale = false; }
-  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* 無い端末もある */ }
   scPrepFast(force);
-  if (force || !SC.au || !SC.auOK) scPrimeAudio();
   scPaintSnd();
 }
 function scMarkStale() { SC.stale = true; }
-/* 鳴らせる状態か（どちらかの方法で鳴らせればよい） */
-const scReady = () => !SC.stale && ((SC.ac && SC.buf && SC.ac.state === 'running') || (SC.auOK && SC.au));
+/* 鳴らせる状態か */
+const scReady = () => !SC.stale && !!(SC.ac && SC.buf && SC.ac.state === 'running');
 function scPaintSnd() { $('#scSnd').hidden = !(SC.snd && !scReady()); }
 /* 画面に触れるたびに準備（作り直しの印があれば作り直す） */
 document.addEventListener('touchend', () => { if (SC.snd) scUnlock(); }, { passive: true });
@@ -2524,11 +2628,11 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { SC
 window.addEventListener('pageshow', () => { SC.stale = true; scPaintSnd(); });
 function scBeep() {
   /* 速い方法が使えるときはそちらで鳴らす */
-  if (SC.ac && SC.buf && SC.ac.state === 'running') {
-    try { const s = SC.ac.createBufferSource(); s.buffer = SC.buf; s.connect(SC.ac.destination); s.start(0); return; } catch (e) { /* 次の方法へ */ }
-  }
-  if (!SC.auOK || !SC.au) return;
-  try { SC.au.currentTime = 0; const p = SC.au.play(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* 音が出なくても続ける */ }
+  if (!(SC.ac && SC.buf)) return;
+  try {
+    if (SC.ac.state !== 'running') SC.ac.resume().catch(() => {});
+    const s = SC.ac.createBufferSource(); s.buffer = SC.buf; s.connect(SC.ac.destination); s.start(0);
+  } catch (e) { /* 音が出なくても続ける */ }
 }
 
 /* 読み取った一覧（各行のコピー・削除はJANリーダーと同じ形） */

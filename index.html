@@ -139,6 +139,11 @@ main{padding:12px 12px 190px;max-width:640px;margin:0 auto}
 .scseps .rd{flex:none;width:18px;height:18px;border-radius:50%;border:2px solid var(--sub);background:var(--surf)}
 .scseps button.on .rd{border-color:var(--accent);box-shadow:inset 0 0 0 3px var(--surf);background:var(--accent)}
 .scseps b{flex:none;min-width:112px;font-size:14px;white-space:nowrap}
+.fmts button{align-items:flex-start}
+.fmts .rd{margin-top:2px}
+.fmts .fx{flex:1;min-width:0}
+.fmts .fx b{display:block;min-width:0}
+.fmts .fx small{display:block;font-size:12.5px;line-height:1.5;color:var(--sub);margin-top:2px;white-space:normal}
 .scseps code{flex:1;min-width:0;font:12.5px/1.35 ui-monospace,Menlo,monospace;color:var(--sub);white-space:pre;overflow:hidden;text-overflow:ellipsis}
 /* 接続画面 */
 #vConnect main{max-width:520px;margin:0 auto}
@@ -445,6 +450,13 @@ footer.act p{margin:0 0 4px;font-size:13px;color:var(--sub);text-align:center}
   <header class="bar"><button id="setBack">‹ 一覧</button><h1>設定</h1></header>
   <main>
     <div class="card">
+      <button class="fold" id="fmtFold" aria-expanded="false"><h2>出力フォーマット</h2><span class="now" id="fmtNow"></span><i class="ti ti-chevron-right chev" aria-hidden="true"></i></button>
+      <div id="fmtBody" hidden>
+        <div class="scseps fmts" id="fmtList" style="margin-top:10px"></div>
+        <p class="hint">発注書（Excel）の形を選びます。選んだものはこのスマホに保存されます。</p>
+      </div>
+    </div>
+    <div class="card">
       <button class="fold" id="thmFold" aria-expanded="false"><h2>デザイン</h2><span class="now" id="thmNow"></span><i class="ti ti-chevron-right chev" aria-hidden="true"></i></button>
       <div id="thmBody" hidden>
         <div class="thm" id="themeList" style="margin-top:10px"></div>
@@ -484,7 +496,8 @@ footer.act p{margin:0 0 4px;font-size:13px;color:var(--sub);text-align:center}
       <button class="fold sub" id="sepFold" aria-expanded="false"><span class="ft">区切り（「コピー」でJANの間に入れるもの）</span><span class="now" id="sepNow"></span><i class="ti ti-chevron-right chev" aria-hidden="true"></i></button>
       <div id="sepBody" hidden>
         <div class="scseps" id="scSepList" style="margin-top:8px"></div>
-        <p class="hint">どの区切りでも、発注メモの検索欄に貼り付けるとまとめて追加できます。検索欄は1行なので、「改行」「タブ」を選んだときも、検索欄には「,」でつないで足します。</p>
+        <p class="hint">検索欄（商品を追加・商品情報）では、JANをスペースでつないで表示します。欄の中のJANをコピーすると、この区切りに置き換わるので、Excelなどにそのまま貼り付けられます（改行なら縦、タブなら横に並びます）。</p>
+        <p class="hint">どの区切りでも、検索欄に貼り付けるとまとめて検索・追加できます。</p>
       </div>
       <p class="hint">間隔・音・区切りは、このスマホに保存されます。</p>
     </div>
@@ -1385,8 +1398,9 @@ function pasteJans(e) {
   const several = PASTE_SEP.test(half) || runs.length >= 2;
   if (!several) return;
   e.preventDefault();
-  const v = runs.length ? runs.join(',') : half.replace(new RegExp(PASTE_SEP.source + '+', 'g'), ',').replace(/^,+|,+$/g, '');
   const el = e.target;
+  /* 検索欄の見た目はスペースでつなぐ（JANだけのとき）。JAN以外の文字が混ざるときは「,」で区切る */
+  const v = runs.length ? runs.join(' ') : half.replace(new RegExp(PASTE_SEP.source + '+', 'g'), ',').replace(/^,+|,+$/g, '');
   const a = el.selectionStart == null ? el.value.length : el.selectionStart, b = el.selectionEnd == null ? a : el.selectionEnd;
   el.value = el.value.slice(0, a) + v + el.value.slice(b);
   try { el.setSelectionRange(a + v.length, a + v.length); } catch (_) {}
@@ -2293,18 +2307,28 @@ function orderGroups(memos) {
 function orderUnits(memos) {
   return ['FAX', 'EOS'].flatMap(md => orderGroups(memos.filter(m => m.method === md)).map(u => Object.assign(u, { method: md })));
 }
+/* 単店フォーマット：店番の列が無いので、店舗ごとに分けて1ファイルずつ作る。
+   番号（伝票備考）は店舗ごとに1から。同じ店舗のメモ（FAX・EOSとも）は1ファイルにまとめる */
+const orderStores = memos => [...new Set(memos.map(m => m.store))].sort((a, b) => Number(a) - Number(b));
+function storeUnits(memos) {
+  return orderStores(memos).flatMap(s => orderUnits(memos.filter(m => m.store === s)).map((u, i) => Object.assign(u, { no: i + 1 })));
+}
 const todayStr = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
 function groupCard(g, i, opt) {
   const shown = g.names.slice(0, 3).join('、') + (g.names.length > 3 ? ` ほか${g.names.length - 3}件` : '');
   const color = g.method === 'EOS' ? 'var(--eos-ink)' : 'var(--fax-ink)';
   const date = opt.date && g.method === 'EOS' ? `<label class="gs" style="display:block;margin-top:6px;font-weight:600;color:var(--ink)">納品日<input class="txt gdate" type="date" data-u="${i}" min="${esc(opt.min || todayStr())}" value="${esc(opt.dates[i] || '')}" style="margin-top:4px"></label>` : '';
-  return `<div class="gc"><div class="row"><span class="no" style="background:${color}">${i + 1}</span><b class="grow">${esc(g.label || '')}</b><span class="tag ok">${g.stores.length}店・${g.jans.length}商品</span></div><div class="gs">店舗：${esc(g.stores.map(storeLabel).join('、'))}</div><div class="gs">商品：${esc(shown)}</div>${date}</div>`;
+  const st = opt.single ? `<div class="gs">${g.method === 'EOS' ? 'EOS（発注方法1）' : 'FAX（発注方法3）'}</div>` : `<div class="gs">店舗：${esc(g.stores.map(storeLabel).join('、'))}</div>`;
+  return `<div class="gc"><div class="row"><span class="no" style="background:${color}">${g.no || i + 1}</span><b class="grow">${esc(g.label || '')}</b><span class="tag ok">${opt.single ? '' : `${g.stores.length}店・`}${g.jans.length}商品</span></div>${st}<div class="gs">商品：${esc(shown)}</div>${date}</div>`;
 }
 /* kind：'MIX'（まとめて発注）'FAX' 'EOS'。excluded：発注方法が違う、または未選択で対象外にした件数 */
 function orderDialog(memos, kind, excluded) {
   return new Promise(res => {
     const solo = memos.length === 1;
-    const units = orderUnits(memos);
+    const single = orderFmt() === 'single';
+    const units = single ? storeUnits(memos) : orderUnits(memos);
+    const stores = orderStores(memos);
+    const per = single ? '店舗ごと' : '1ファイル';
     const lines = units.reduce((a, u) => a + u.stores.length * u.jans.length, 0);
     const hasEos = units.some(u => u.method === 'EOS'), hasFax = units.some(u => u.method === 'FAX');
     const combined = mergeMemos(memos.filter(m => m.method === 'FAX')).length + mergeMemos(memos.filter(m => m.method === 'EOS')).length < memos.length;
@@ -2313,7 +2337,7 @@ function orderDialog(memos, kind, excluded) {
     const unknown = S.productsReady ? memos.reduce((a, m) => a + m.items.filter(i => !productOf(i.jan) && !i.name).length, 0) : 0;
     const zero = memos.reduce((a, m) => a + m.items.filter(i => !(i.qty > 0)).length, 0);
     const again = memos.filter(m => m.file).length;
-    const head = solo ? `${memoName(memos[0])}を発注` : kind === 'MIX' ? 'まとめて発注（1ファイル）' : `${kind}発注（1ファイル）`;
+    const head = solo ? `${memoName(memos[0])}を発注` : kind === 'MIX' ? `まとめて発注（${per}）` : `${kind}発注（${per}）`;
     $('#odMethod').hidden = true;
     $('#odOrder').min = todayStr(); $('#odOrder').value = todayStr();
     $('#odDeliv').min = todayStr();
@@ -2321,10 +2345,15 @@ function orderDialog(memos, kind, excluded) {
     const paint = () => {
       const each = hasEos && mode === 'each';
       $('#odTitle').textContent = head;
-      const cards = md => units.map((u, i) => u.method === md ? groupCard(u, i, { date: each, dates, min: $('#odOrder').value || todayStr() }) : '').join('');
-      $('#odStores').innerHTML = `<p class="hint" style="margin:0 0 4px">${new Set(memos.map(m => m.store)).size}店・${units.length}グループ・発注書1件。番号は伝票備考(N列)に入ります。${combined ? '同じ店舗の複数メモは1店分にまとめ、同じ商品の数量は合算します。' : ''}</p>`
-        + (hasFax ? `<div class="odsec" style="color:var(--fax-ink)"><i class="ti ti-printer" aria-hidden="true"></i> FAX（発注方法3）</div>${cards('FAX')}` : '')
-        + (hasEos ? `<div class="odsec" style="color:var(--eos-ink)"><i class="ti ti-cloud-upload" aria-hidden="true"></i> EOS（発注方法1）</div>${cards('EOS')}` : '');
+      const opt = { date: each, dates, min: $('#odOrder').value || todayStr(), single };
+      const cards = md => units.map((u, i) => u.method === md ? groupCard(u, i, opt) : '').join('');
+      const merge = combined ? '同じ店舗の複数メモは1店分にまとめ、同じ商品の数量は合算します。' : '';
+      $('#odStores').innerHTML = single
+        ? `<p class="hint" style="margin:0 0 4px"><b>単店フォーマット</b>：${stores.length}店・発注書${stores.length}件（店舗ごとに1ファイル）。番号は伝票備考(D列)に、店舗ごとに1から入ります。${merge}</p>`
+          + stores.map(s => `<div class="odsec"><i class="ti ti-building-store" aria-hidden="true"></i> ${esc(s)} ${esc(storeLabel(s))}</div>` + units.map((u, i) => u.stores[0] === s ? groupCard(u, i, opt) : '').join('')).join('')
+        : `<p class="hint" style="margin:0 0 4px">${stores.length}店・${units.length}グループ・発注書1件。番号は伝票備考(N列)に入ります。${merge}</p>`
+          + (hasFax ? `<div class="odsec" style="color:var(--fax-ink)"><i class="ti ti-printer" aria-hidden="true"></i> FAX（発注方法3）</div>${cards('FAX')}` : '')
+          + (hasEos ? `<div class="odsec" style="color:var(--eos-ink)"><i class="ti ti-cloud-upload" aria-hidden="true"></i> EOS（発注方法1）</div>${cards('EOS')}` : '');
       $('#odDateMode').hidden = !hasEos;
       $$('#odDateMode button').forEach(b => b.classList.toggle('on', b.dataset.v === mode));
       $('#odDelivRow').hidden = !hasEos || each;
@@ -2348,9 +2377,9 @@ function orderDialog(memos, kind, excluded) {
       if (od < todayStr()) { toast('発注日に今日より前の日付は選べません'); return; }
       const delivs = units.map((u, i) => u.method !== 'EOS' ? '' : mode === 'each' ? dates[i] : $('#odDeliv').value);
       const bad = units.findIndex((u, i) => u.method === 'EOS' && !delivs[i]);
-      if (bad >= 0) { toast(mode === 'each' ? `${bad + 1}番の納品日を選んでください` : 'EOSの納品日を選んでください'); return; }
+      if (bad >= 0) { toast(mode === 'each' ? `${single ? storeLabel(units[bad].stores[0]) + 'の' : ''}${units[bad].no || bad + 1}番の納品日を選んでください` : 'EOSの納品日を選んでください'); return; }
       if (delivs.some(d => d && d < od)) { toast('納品日が発注日より前になっています'); return; }
-      done({ orderDate: od, units: units.map((u, i) => ({ method: u.method, label: u.label, stores: u.stores, jans: u.jans, deliv: delivs[i] })) });
+      done({ single, orderDate: od, units:units.map((u, i) => ({ method: u.method, label: u.label, stores: u.stores, jans: u.jans, deliv: delivs[i] })) });
     };
   });
 }
@@ -2369,7 +2398,8 @@ async function orderFlow(memos, kind, excluded) {
   b.disabled = true; b.textContent = '作成中…';
   if (inEdit) await flushSave();
   try {
-    const r = await call('createOrder', JSON.parse(JSON.stringify(memos)), opts.units, kind, opts.orderDate);
+    /* 単店フォーマットは別の命令。GASのCode.gsが古いままだと「使えない操作です」で止まる（複数店の形で作られてしまうことはない） */
+    const r = await call(opts.single ? 'createOrderSingle' : 'createOrder', JSON.parse(JSON.stringify(memos)), opts.units, kind, opts.orderDate);
     r.memos.forEach(n => { const i = S.memos.findIndex(x => x.id === n.id); if (i >= 0) S.memos[i] = n; else S.memos.unshift(n); });
     b.innerHTML = label;
     if (inEdit) { S.memo = null; }
@@ -2379,7 +2409,8 @@ async function orderFlow(memos, kind, excluded) {
   } catch (e) {
     b.innerHTML = label;
     if (inEdit) updateSummary(); else renderHomeAct();
-    await ask('作成できませんでした', `<p>${esc(errText(e))}</p>`, '閉じる', true);
+    const msg = /createOrderSingle/.test(errText(e)) ? '単店フォーマットを使うには、GASのCode.gsを新しいものに貼り替えて、「新バージョン」でデプロイし直してください。' : errText(e);
+    await ask('作成できませんでした', `<p>${esc(msg)}</p>`, '閉じる', true);
   }
   ordering = false;
 }
@@ -2472,7 +2503,22 @@ $('#stList').addEventListener('click', async e => {
   }
 });
 /* 設定の畳んだ項目：見出しを押すと開く・閉じる。設定を開くたびに畳んだ状態に戻す */
-const SET_FOLDS = [['#thmFold', '#thmBody'], ['#nlFold', '#nlBody'], ['#sepFold', '#sepBody'], ['#drvFold', '#drvBody'], ['#conFold', '#conBody']];
+const SET_FOLDS = [['#thmFold', '#thmBody'], ['#fmtFold', '#fmtBody'],['#nlFold', '#nlBody'], ['#sepFold', '#sepBody'], ['#drvFold', '#drvBody'], ['#conFold', '#conBody']];
+/* ---------- 発注書のフォーマット（複数店／単店） ---------- */
+const FMTS = [
+  { id: 'multi', name: '複数店', desc: '今までの形。店番(店舗コード)の列があり、何店舗分でも1ファイルにまとめます。' },
+  { id: 'single', name: '単店', desc: '「発注入力データ」の形。店番の列が無いので、店舗ごとに1ファイル作ります。ファイル名の先頭に店番が入ります。' }
+];
+const orderFmt = () => lsGet('orderFmt') === 'single' ? 'single' : 'multi';
+function paintFmt() {
+  const f = orderFmt();
+  $('#fmtNow').textContent = FMTS.find(x => x.id === f).name;
+  $('#fmtList').innerHTML = FMTS.map(x => `<button data-fmt="${x.id}" class="${x.id === f ? 'on' : ''}"><span class="rd"></span><span class="fx"><b>${x.name}</b><small>${x.desc}</small></span></button>`).join('');
+  /* 一覧の「まとめて発注」ボタンの文字もそろえる */
+  $('#bulkMix').innerHTML = `<i class="ti ti-files" aria-hidden="true"></i>まとめて発注（${f === 'single' ? '店舗ごと' : '1ファイル'}）`;
+}
+$('#fmtList').addEventListener('click', e => { const b = e.target.closest('[data-fmt]'); if (!b) return; lsSet('orderFmt', b.dataset.fmt); paintFmt(); });
+paintFmt();
 SET_FOLDS.forEach(([b, body]) => $(b).addEventListener('click', () => { const open = $(body).hidden; $(body).hidden = !open; $(b).setAttribute('aria-expanded', open); }));
 $('#toSettings').addEventListener('click', () => { SET_FOLDS.forEach(([b, body]) => { $(body).hidden = true; $(b).setAttribute('aria-expanded', 'false'); }); renderSettings(); renderFavGroups(); show('vSettings'); });
 /* ---------- お気に入り店舗のグループ ---------- */
@@ -2569,8 +2615,32 @@ const SC_SEPS = [
 ];
 if (!SC_SEPS.some(s => s.id === SC.sep)) SC.sep = 'line';
 const scSep = () => SC_SEPS.find(s => s.id === SC.sep).sep;
-/* 検索欄は1行なので、改行・タブのときは「,」でつなぐ */
-const scSearchSep = () => (/[\n\t]/.test(scSep()) ? ',' : scSep());
+/* 検索欄（商品を追加・商品情報）の見た目は、JANをスペースでつなぐ。
+   欄をコピー（切り取り）したときだけ、設定の区切りに置き換えてコピーする（改行ならExcelに縦に貼れる） */
+const scSearchSep = () => ' ';
+/* 選んだ部分がJANだけ（2つ以上）なら、設定の区切りでつないだ文字を返す。そうでなければ null（ふつうにコピー） */
+function sepCopyText(sel) {
+  const raw = toHalf(String(sel || '')).trim();
+  if (!raw || !isMulti(raw)) return null;
+  const t = multiTokens(raw);
+  if (t.length < 2 || !t.every(x => /^\d{8,14}$/.test(x))) return null;
+  return t.join(scSep());
+}
+['copy', 'cut'].forEach(type => document.addEventListener(type, e => {
+  const el = e.target;
+  if (!el || (el.id !== 'search' && el.id !== 'infoSearch')) return;
+  const a = el.selectionStart, b = el.selectionEnd;
+  if (a == null || b == null || a === b) return;
+  const txt = sepCopyText(el.value.slice(a, b));
+  if (txt == null || !e.clipboardData) return;
+  e.preventDefault();
+  e.clipboardData.setData('text/plain', txt);
+  if (type === 'cut') {
+    el.value = el.value.slice(0, a) + el.value.slice(b);
+    try { el.setSelectionRange(a, a); } catch (_) {}
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+}));
 const SC_GAPS = [1, 2, 3, 4, 5, 7, 10];
 function paintScSettings() {
   $('#scGapSeg').innerHTML = SC_GAPS.map(s => `<button data-g="${s}" class="${s === SC.gap ? 'on' : ''}">${s}秒</button>`).join('');

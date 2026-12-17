@@ -2338,10 +2338,21 @@ function renderJanQty() {
   $('#jqList').innerHTML = `<p class="hint">枠の中を全選択してコピーするか、「コピー」を押してください。${jan ? '1行に1つのJANです。' : 'JANと数量の間はスペース、商品ごとに改行です。'}</p>` + boxes.map((b, i) => {
     const txt = b.list.map(jqLine).join('\n'), sum = b.list.reduce((a, e) => a + (e.qty || 0), 0);
     const color = b.k === 'FAX' ? 'var(--fax-ink)' : b.k === 'JAN' ? 'var(--ink)' : 'var(--eos-ink)';
-    const names = `<details class="jqnames" style="margin-top:6px"><summary style="font-size:13px;color:var(--sub);cursor:pointer">商品名を見る</summary><div style="margin-top:4px">${b.list.map(e => `<div style="display:flex;gap:8px;font-size:12px;line-height:1.6;border-top:1px solid var(--line)"><span style="font-family:ui-monospace,Menlo,monospace;color:var(--sub);flex:none">${esc(e.jan)}</span><span class="grow" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(e.name || '商品名不明')}</span>${jan ? '' : `<span style="flex:none;font-weight:600">${e.qty}</span>`}</div>`).join('')}</div></details>`;
+    const names = `<details class="jqnames" style="margin-top:6px"><summary style="font-size:13px;color:var(--sub);cursor:pointer">商品名を見る</summary><div style="margin-top:4px">${b.list.map((e, j) => jan
+      ? `<div style="display:flex;gap:8px;font-size:12px;line-height:1.6;border-top:1px solid var(--line)"><span style="font-family:ui-monospace,Menlo,monospace;color:var(--sub);flex:none">${esc(e.jan)}</span><span class="grow" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(e.name || '商品名不明')}</span></div>`
+      /* オンライン発注用：JAN・数量・商品名の順。行を押すとチェック（複数選べる）。右のボタンで、その行の「JAN 数量」だけをコピー */
+      : `<div data-jqsel="${i}:${j}" style="display:flex;gap:8px;align-items:center;font-size:13px;border-top:1px solid var(--line);padding:3px 0;cursor:pointer"><span class="box" style="width:22px;height:22px;font-size:13px"></span><span style="font-family:ui-monospace,Menlo,monospace;flex:none">${esc(e.jan)}</span><span style="flex:none;width:2.6em;text-align:right;font-weight:700">${e.qty}</span><span class="grow" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--sub)">${esc(e.name || '商品名不明')}</span><button data-jqrow="${i}:${j}" aria-label="この行のJANと数量をコピー" style="flex:none;width:34px;height:30px;border:1px solid var(--line);border-radius:8px;background:var(--surf);color:var(--ink);font-size:16px;display:flex;align-items:center;justify-content:center;padding:0"><i class="ti ti-copy" aria-hidden="true"></i></button></div>`).join('')}${jan ? '' : `<div class="row" style="gap:6px;margin-top:6px"><button class="btn" data-jqselall="${i}" style="flex:1 1 0">全部チェック</button><button class="btn primary" data-jqselcopy="${i}" style="flex:2 1 0" disabled>行を選んでください</button></div>`}</div></details>`;
     return `<div class="card" style="margin:10px 0;padding:10px 12px"><div class="row"><b class="grow" style="color:${color}">${esc(jqTitle(b.k))}</b><button class="btn primary" data-jqcopy="${i}"><i class="ti ti-copy" aria-hidden="true"></i>コピー</button></div><small style="color:var(--sub)">${b.list.length}商品${jan ? '' : '・合計' + sum + '個'}</small><textarea class="txt jqta" readonly rows="${Math.min(b.list.length, 10)}" style="margin-top:6px;font-family:ui-monospace,Menlo,monospace;font-size:14px;line-height:1.5;resize:none;height:auto">${esc(txt)}</textarea>${names}</div>`;
   }).join('');
-  JQ.boxes = boxes;
+  JQ.boxes = boxes; JQ.rows = new Map();
+}
+/* 商品名一覧でチェックした行（枠ごと）。画面を作り直さずに、チェックとボタンの文字だけ塗り直す（開いた一覧が閉じないように） */
+function jqRowSet(bi) { if (!JQ.rows.has(bi)) JQ.rows.set(bi, new Set()); return JQ.rows.get(bi); }
+function paintJqRows(bi) {
+  const s = jqRowSet(bi), n = s.size, total = JQ.boxes[bi].list.length;
+  $$(`#jqList [data-jqsel^="${bi}:"]`).forEach(r => { const on = s.has(Number(r.dataset.jqsel.split(':')[1])), bx = r.querySelector('.box'); bx.classList.toggle('on', on); bx.textContent = on ? '✓' : ''; });
+  const b = $(`#jqList [data-jqselcopy="${bi}"]`); if (b) { b.disabled = !n; b.innerHTML = n ? `<i class="ti ti-copy" aria-hidden="true"></i>選んだ${n}行をコピー` : '行を選んでください'; }
+  const a = $(`#jqList [data-jqselall="${bi}"]`); if (a) a.textContent = n === total ? '全部外す' : '全部チェック';
 }
 $('#jqClose').addEventListener('click', () => { $('#jqSheet').hidden = true; });
 $('#jqBack').addEventListener('click', () => { JQ.step = 1; renderJanQty(); });
@@ -2351,6 +2362,14 @@ $('#jqSheet').addEventListener('click', async e => {
   if (a) { const md = a.dataset.jqall; if (md === 'none') JQ.sel.clear(); else doneMemos().filter(m => m.method === md).forEach(m => JQ.sel.add(m.id)); renderJanQty(); return; }
   const m = e.target.closest('[data-jqm]');
   if (m) { const id = m.dataset.jqm; if (JQ.sel.has(id)) JQ.sel.delete(id); else JQ.sel.add(id); renderJanQty(); return; }
+  const sa = e.target.closest('[data-jqselall]');
+  if (sa) { const bi = Number(sa.dataset.jqselall), s = jqRowSet(bi), all = s.size < JQ.boxes[bi].list.length; s.clear(); if (all) JQ.boxes[bi].list.forEach((_, j) => s.add(j)); paintJqRows(bi); return; }
+  const sc = e.target.closest('[data-jqselcopy]');
+  if (sc) { const bi = Number(sc.dataset.jqselcopy), rows = [...jqRowSet(bi)].sort((a, b) => a - b); if (!rows.length) return; toast(await scCopyText(rows.map(j => jqLine(JQ.boxes[bi].list[j])).join('\n')) ? `選んだ${rows.length}行をコピーしました` : 'コピーできませんでした'); return; }
+  const rw = e.target.closest('[data-jqrow]');
+  if (rw) { const [bi, ri] = rw.dataset.jqrow.split(':').map(Number), x = JQ.boxes[bi].list[ri], t = jqLine(x); toast(await scCopyText(t) ? `「${t}」をコピーしました` : 'コピーできませんでした'); return; }
+  const sl = e.target.closest('[data-jqsel]');
+  if (sl) { const [bi, ri] = sl.dataset.jqsel.split(':').map(Number), s = jqRowSet(bi); if (s.has(ri)) s.delete(ri); else s.add(ri); paintJqRows(bi); return; }
   const c = e.target.closest('[data-jqcopy]');
   if (c) { const b = JQ.boxes[Number(c.dataset.jqcopy)]; toast(await scCopyText(b.list.map(jqLine).join('\n')) ? `${jqTitle(b.k)}の${b.list.length}商品をコピーしました` : 'コピーできませんでした'); }
 });

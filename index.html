@@ -589,9 +589,9 @@ footer.act p{margin:0 0 4px;font-size:13px;color:var(--sub);text-align:center}
 
 <div class="overlay" id="jqSheet" hidden>
   <div class="sheet" style="height:90%">
-    <div class="row"><button class="btn" id="jqBack" hidden><i class="ti ti-chevron-left" aria-hidden="true"></i>選び直す</button><h3 class="grow" style="margin:0" id="jqTitle">JANと数量をコピー</h3><button class="btn" id="jqClose">閉じる</button></div>
+    <div class="row"><button class="btn" id="jqBack" hidden><i class="ti ti-chevron-left" aria-hidden="true"></i>選び直す</button><h3 class="grow" style="margin:0" id="jqTitle">JAN・数量コピー</h3><button class="btn" id="jqClose">閉じる</button></div>
     <div id="jqStep1">
-      <p class="hint">発注済みのメモを選んでください。EOSは納品日ごと、FAXは別の枠に分けます。同じJANの数量は、選んだメモの合計になります。</p>
+      <p class="hint" id="jqHint"></p>
       <div class="row" style="gap:6px"><button class="btn grow" data-jqall="EOS" style="flex:1 1 0"><i class="ti ti-cloud-upload" aria-hidden="true"></i>EOS全選択</button><button class="btn grow" data-jqall="FAX" style="flex:1 1 0"><i class="ti ti-printer" aria-hidden="true"></i>FAX全選択</button><button class="btn grow" data-jqall="none" style="flex:1 1 0"><i class="ti ti-x" aria-hidden="true"></i>解除</button></div>
     </div>
     <div class="scroll" id="jqList"></div>
@@ -905,7 +905,7 @@ function memoName(m) {
     h += '<p class="hint" style="margin-top:14px">発注前のメモはありません。店舗を選んでメモを作ってください。</p>';
   }
   if (done.length) {
-    h += `<details style="margin-top:14px"><summary class="sec" style="margin:0 0 8px">発注済み（${done.length}件）</summary><button class="btn primary block" data-jq="1" style="margin-bottom:8px"><i class="ti ti-copy" aria-hidden="true"></i>JANと数量をコピー</button><div class="row" style="justify-content:flex-end"><button class="link danger" data-bulkdel="done">発注済みをすべて削除</button></div>` + done.map(m => `<div class="memo m-${(m.method || 'none').toLowerCase()}"><button class="body" style="padding-left:12px" data-open="${esc(m.id)}"><b>${esc(m.store)} ${esc(storeLabel(m.store))}${methodTag(m)}</b><small>${m.items.length}商品・合計${sumQty(m)}個・${when(m.file.at)}</small>${noteLine(m)}</button><div class="acts"><button class="btn go" data-reuse="${esc(m.id)}"><i class="ti ti-pencil" aria-hidden="true"></i>修正</button><a class="btn go" href="${esc(m.file.url)}" target="_blank" rel="noopener"><i class="ti ti-file-spreadsheet" aria-hidden="true"></i>ファイル</a><button class="btn go del" data-delete="${esc(m.id)}"><i class="ti ti-trash" aria-hidden="true"></i>削除</button></div></div>`).join('') + '</details>';
+    h += `<details style="margin-top:14px"><summary class="sec" style="margin:0 0 8px">発注済み（${done.length}件）</summary><div class="row" style="gap:6px;margin-bottom:8px"><button class="btn primary grow" data-jq="jan" style="flex:1 1 0"><i class="ti ti-barcode" aria-hidden="true"></i>JANコピー</button><button class="btn primary grow" data-jq="qty" style="flex:1 1 0"><i class="ti ti-copy" aria-hidden="true"></i>JAN・数量コピー</button></div><div class="row" style="justify-content:flex-end"><button class="link danger" data-bulkdel="done">発注済みをすべて削除</button></div>` + done.map(m => `<div class="memo m-${(m.method || 'none').toLowerCase()}"><button class="body" style="padding-left:12px" data-open="${esc(m.id)}"><b>${esc(m.store)} ${esc(storeLabel(m.store))}${methodTag(m)}</b><small>${m.items.length}商品・合計${sumQty(m)}個・${when(m.file.at)}</small>${noteLine(m)}</button><div class="acts"><button class="btn go" data-reuse="${esc(m.id)}"><i class="ti ti-pencil" aria-hidden="true"></i>修正</button><a class="btn go" href="${esc(m.file.url)}" target="_blank" rel="noopener"><i class="ti ti-file-spreadsheet" aria-hidden="true"></i>ファイル</a><button class="btn go del" data-delete="${esc(m.id)}"><i class="ti ti-trash" aria-hidden="true"></i>削除</button></div></div>`).join('') + '</details>';
   }
   $('#memoList').innerHTML = h;
   renderHomeAct();
@@ -954,7 +954,8 @@ async function reuseMemo(m) {
 $('#memoList').addEventListener('click', e => {
   const bd = e.target.closest('[data-bulkdel]');
   if (bd) { bulkDelete(bd.dataset.bulkdel); return; }
-  if (e.target.closest('[data-jq]')) { openJanQty(); return; }
+  const jq = e.target.closest('[data-jq]');
+  if (jq) { openJanQty(jq.dataset.jq); return; }
   const ru = e.target.closest('[data-reuse]');
   if (ru) { const rm = S.memos.find(x => x.id === ru.dataset.reuse); if (rm) reuseMemo(rm); return; }
   const t = e.target.closest('[data-check],[data-open],[data-solo],[data-delete]'); if (!t) return;
@@ -2283,11 +2284,25 @@ function memoDelivText(m) {
   const ds = [...new Set(m.items.filter(it => it.qty > 0).map(it => itemDeliv(m, it)))];
   return ds.map(d => d ? '納品 ' + mdLabel(d) : '納品日の記録なし').join('・');
 }
-function openJanQty() {
+/* mode：'qty'（JAN・数量コピー＝オンライン発注用）'jan'（JANコピー＝在庫確認用。納品日で分けず、同じJANは1つ） */
+function openJanQty(mode) {
   const ids = new Set(doneMemos().map(m => m.id));
   JQ.sel = new Set([...JQ.sel].filter(id => ids.has(id)));
+  JQ.mode = mode === 'jan' ? 'jan' : 'qty';
   JQ.step = 1; renderJanQty(); $('#jqSheet').hidden = false;
 }
+const jqName = (jan, it) => (productOf(jan) || {}).name || (it && it.name) || '';
+function janOnlyBoxes(memos) {
+  const by = new Map(), list = [];
+  memos.slice().sort((a, b) => Number(a.store) - Number(b.store)).forEach(m => m.items.forEach(it => {
+    if (!(it.qty > 0)) return;
+    const jk = janKey(it.jan);
+    if (by.has(jk)) return;
+    const e = { jan: String(it.jan), name: jqName(it.jan, it) }; by.set(jk, e); list.push(e);
+  }));
+  return list.length ? [{ k: 'JAN', list }] : [];
+}
+const jqLine = e => JQ.mode === 'jan' ? e.jan : `${e.jan} ${e.qty}`;
 function janQtyBoxes(memos) {
   const boxes = new Map();
   const sorted = memos.slice().sort((a, b) => Number(a.store) - Number(b.store));
@@ -2297,16 +2312,17 @@ function janQtyBoxes(memos) {
     if (!boxes.has(k)) boxes.set(k, { k, list: [], by: new Map() });
     const b = boxes.get(k), jk = janKey(it.jan);
     if (b.by.has(jk)) b.by.get(jk).qty += Number(it.qty);
-    else { const e = { jan: String(it.jan), qty: Number(it.qty) }; b.by.set(jk, e); b.list.push(e); }
+    else { const e = { jan: String(it.jan), qty: Number(it.qty), name: jqName(it.jan, it) }; b.by.set(jk, e); b.list.push(e); }
   }));
   const rank = k => k === 'FAX' ? '3' : k === '?' ? '2' : '1' + k;
   return [...boxes.values()].sort((a, b) => rank(a.k).localeCompare(rank(b.k)));
 }
-const jqTitle = k => k === 'FAX' ? 'FAX' : k === '?' ? 'EOS（納品日の記録なし）' : `EOS（納品日 ${mdLabel(k)}）`;
+const jqTitle = k => k === 'JAN' ? 'JAN' : k === 'FAX' ? 'FAX' : k === '?' ? 'EOS（納品日の記録なし）' : `EOS（納品日 ${mdLabel(k)}）`;
 function renderJanQty() {
-  const one = JQ.step === 1;
+  const one = JQ.step === 1, jan = JQ.mode === 'jan';
   $('#jqStep1').hidden = !one; $('#jqBack').hidden = one; $('#jqShow').hidden = !one;
-  $('#jqTitle').textContent = one ? 'JANと数量をコピー' : 'オンライン発注用';
+  $('#jqTitle').textContent = one ? (jan ? 'JANコピー' : 'JAN・数量コピー') : (jan ? '在庫確認用' : 'オンライン発注用');
+  $('#jqHint').textContent = jan ? '発注済みのメモを選んでください。選んだメモのJANを1つの枠にまとめます。同じJANは1つになります。' : '発注済みのメモを選んでください。EOSは納品日ごと、FAXは別の枠に分けます。同じJANの数量は、選んだメモの合計になります。';
   const list = doneMemos();
   if (one) {
     const row = m => { const on = JQ.sel.has(m.id); return `<button class="res" data-jqm="${esc(m.id)}" style="display:flex;gap:10px;align-items:center;text-align:left"><span class="box ${on ? 'on' : ''}">${on ? '✓' : ''}</span><span class="grow"><b style="font-size:14px">${esc(m.store)} ${esc(storeLabel(m.store))}</b>${methodTag(m)}<br><small style="color:var(--sub)">${m.items.length}商品・合計${sumQty(m)}個${m.method === 'EOS' ? '・' + esc(memoDelivText(m)) : ''}・発注 ${when(m.file.at)}</small></span></button>`; };
@@ -2314,14 +2330,16 @@ function renderJanQty() {
     $('#jqList').innerHTML = (sec('EOS', 'var(--eos-ink)', 'ti-cloud-upload') + sec('FAX', 'var(--fax-ink)', 'ti-printer')) || '<p class="hint">発注済みのメモがありません。</p>';
     const n = JQ.sel.size;
     $('#jqShow').disabled = !n;
-    $('#jqShow').textContent = n ? `${n}件のJANと数量を表示` : 'メモを選んでください';
+    $('#jqShow').textContent = n ? `選んだ${n}件を表示` : 'メモを選んでください';
     return;
   }
-  const boxes = janQtyBoxes(list.filter(m => JQ.sel.has(m.id)));
-  $('#jqList').innerHTML = `<p class="hint">枠の中を全選択してコピーするか、「コピー」を押してください。JANと数量の間はスペース、商品ごとに改行です。</p>` + boxes.map((b, i) => {
-    const txt = b.list.map(e => `${e.jan} ${e.qty}`).join('\n'), sum = b.list.reduce((a, e) => a + e.qty, 0);
-    const color = b.k === 'FAX' ? 'var(--fax-ink)' : 'var(--eos-ink)';
-    return `<div class="card" style="margin:10px 0;padding:10px 12px"><div class="row"><b class="grow" style="color:${color}">${esc(jqTitle(b.k))}</b><button class="btn primary" data-jqcopy="${i}"><i class="ti ti-copy" aria-hidden="true"></i>コピー</button></div><small style="color:var(--sub)">${b.list.length}商品・合計${sum}個</small><textarea class="txt jqta" readonly rows="${Math.min(b.list.length, 10)}" style="margin-top:6px;font-family:ui-monospace,Menlo,monospace;font-size:14px;line-height:1.5;resize:none;height:auto">${esc(txt)}</textarea></div>`;
+  const picked = list.filter(m => JQ.sel.has(m.id));
+  const boxes = jan ? janOnlyBoxes(picked) : janQtyBoxes(picked);
+  $('#jqList').innerHTML = `<p class="hint">枠の中を全選択してコピーするか、「コピー」を押してください。${jan ? '1行に1つのJANです。' : 'JANと数量の間はスペース、商品ごとに改行です。'}</p>` + boxes.map((b, i) => {
+    const txt = b.list.map(jqLine).join('\n'), sum = b.list.reduce((a, e) => a + (e.qty || 0), 0);
+    const color = b.k === 'FAX' ? 'var(--fax-ink)' : b.k === 'JAN' ? 'var(--ink)' : 'var(--eos-ink)';
+    const names = `<details class="jqnames" style="margin-top:6px"><summary style="font-size:13px;color:var(--sub);cursor:pointer">商品名を見る</summary><div style="margin-top:4px">${b.list.map(e => `<div style="display:flex;gap:8px;font-size:12px;line-height:1.6;border-top:1px solid var(--line)"><span style="font-family:ui-monospace,Menlo,monospace;color:var(--sub);flex:none">${esc(e.jan)}</span><span class="grow" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(e.name || '商品名不明')}</span>${jan ? '' : `<span style="flex:none;font-weight:600">${e.qty}</span>`}</div>`).join('')}</div></details>`;
+    return `<div class="card" style="margin:10px 0;padding:10px 12px"><div class="row"><b class="grow" style="color:${color}">${esc(jqTitle(b.k))}</b><button class="btn primary" data-jqcopy="${i}"><i class="ti ti-copy" aria-hidden="true"></i>コピー</button></div><small style="color:var(--sub)">${b.list.length}商品${jan ? '' : '・合計' + sum + '個'}</small><textarea class="txt jqta" readonly rows="${Math.min(b.list.length, 10)}" style="margin-top:6px;font-family:ui-monospace,Menlo,monospace;font-size:14px;line-height:1.5;resize:none;height:auto">${esc(txt)}</textarea>${names}</div>`;
   }).join('');
   JQ.boxes = boxes;
 }
@@ -2334,7 +2352,7 @@ $('#jqSheet').addEventListener('click', async e => {
   const m = e.target.closest('[data-jqm]');
   if (m) { const id = m.dataset.jqm; if (JQ.sel.has(id)) JQ.sel.delete(id); else JQ.sel.add(id); renderJanQty(); return; }
   const c = e.target.closest('[data-jqcopy]');
-  if (c) { const b = JQ.boxes[Number(c.dataset.jqcopy)]; toast(await scCopyText(b.list.map(x => `${x.jan} ${x.qty}`).join('\n')) ? `${jqTitle(b.k)}の${b.list.length}商品をコピーしました` : 'コピーできませんでした'); }
+  if (c) { const b = JQ.boxes[Number(c.dataset.jqcopy)]; toast(await scCopyText(b.list.map(jqLine).join('\n')) ? `${jqTitle(b.k)}の${b.list.length}商品をコピーしました` : 'コピーできませんでした'); }
 });
 $('#jqList').addEventListener('focusin', e => { if (e.target.classList.contains('jqta')) setTimeout(() => e.target.select(), 0); });
 
